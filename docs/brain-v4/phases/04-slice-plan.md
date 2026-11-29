@@ -1,6 +1,6 @@
 # Phase 04: Slice plan
 
-Status: proposal for Aniket's approval. No code is written until he approves. This turns the 16 ordered slices in `02-architecture-draft.md` section 12 into buildable units. Decisions it rests on: D-018 to D-040. Sizes are relative (S, M, L), not time estimates; no schedule is promised.
+Status: approved in D-041 on 2026-10-28. This is the original plan; for implementation and evaluation status see `../PROJECT_STATE.md` and `../results/`. This turns the 16 ordered slices in `02-architecture-draft.md` section 12 into buildable units. Decisions it rests on: D-018 to D-040. Sizes are relative (S, M, L), not time estimates; no schedule is promised.
 
 ## 1. Rules that apply to every slice
 

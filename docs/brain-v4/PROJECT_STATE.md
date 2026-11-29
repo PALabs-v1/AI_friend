@@ -4,13 +4,13 @@
 
 ```yaml
 cycle: brain-v4-design
-current_phase: 04          # see "Phases" below; advanced only when the previous phase's exit criteria are met
+current_phase: 04          # approved V4 slice plan; implementation underway
 status: in-progress        # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: null                   # Phases 02 and 03 done (two critic rounds used, fixes applied); Phase 04 is the slice plan, Aniket approves before any code
+blocked_on: null                   # reconciliation underway; roadmap resume awaits owner review
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
-last_updated: 2026-10-28
-last_agent: claude
+last_updated: 2026-11-29
+last_agent: codex
 ```
 
 ## What this cycle is
@@ -19,7 +19,33 @@ Aniket, 2026-10-28: shift the focus from long training runs to working out the b
 
 The target and its rules were set earlier and still hold: D-001 to D-008 (`06-decisions.md`).
 
-## Where the other work stands
+## Current reconciliation (2026-11-29)
+
+The plan was approved in D-041 and work proceeded through slices 4b and 10a;
+the older phase table and progress rows below are retained as history. The
+current workspace checkpoint is `docs/engineering/PALABS_RESUME_CHECKPOINT.md`.
+Aniket requested a stop for review after reconciliation. No third-party API
+key is needed for now; the existing optional provider has not been removed.
+
+| Slice | Recorded status and next gate |
+|---|---|
+| 0, 1, 6, 14 | Wave A landed; see 2026-10-28 log and its review findings. |
+| 2a, 13 | Harness and model-role routing landed; results in `results/slice-02a/` and `results/slice-13/`. |
+| 2b, 3 | Per-tier baseline not established here; GPU size sweep awaits hand-back. |
+| 4 | Flagged implementation landed; model-backed baseline remains unrun. Resume only after owner says go. |
+| 4b | Flagged implementation landed; model-backed measure unrun and final fixes lack re-review after two critic rounds (D-071). See `results/slice-04b/`. |
+| 5 | Flagged implementation landed. Round 2 failed, fixes were made without a third review; model-backed suite remains unrun. See `results/slice-05/`. |
+| 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 9 needs its second rater identified. |
+| 10a | Flagged value screen landed. Final fixes lack re-review; post-fix held-out result is contaminated. Fresh held-out data is needed; see D-072. |
+| 8, 11, 12, 15 | Planned; no completion evidenced in this progress log. Check source before resuming. |
+
+These statements describe the recorded state at `5db22edc`, not a fresh runtime
+or model evaluation. Do not treat a flag-off implementation as an acceptance
+pass. Apply the existing two-round critic cap to each unit.
+
+## Where the other work stood on 2026-10-28
+
+This table is historical; remote PR, CI, worktree and GPU status have not been refreshed.
 
 | Item | State | Where | To resume |
 |---|---|---|---|

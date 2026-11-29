@@ -246,7 +246,7 @@ def cmd_resume(a: argparse.Namespace) -> int:
     if s.drift:
         _print_drift(s, 8)
     print(
-        f"failed {c['failed']}, changed since analysis {c['changed_since_analysis']}, open claims {c['open_batches']}"
+        f"failed {c['failed']}, changed since analysis {c['changed_since_analysis']}, open reading batches {c['open_batches']}"
     )
     nxt = (
         "run `inventory` to absorb drift"

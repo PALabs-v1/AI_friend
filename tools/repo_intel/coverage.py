@@ -102,7 +102,7 @@ def render_text(c: dict) -> str:
         f"  read          {st['read']:,} / {c['in_scope']:,}   (delivered in full and acknowledged with checked evidence)",
         f"  reviewed      {st['reviewed']:,} / {c['in_scope']:,}   (structured note, every listed symbol found in the file)",
         f"  verified      {st['verified']:,} / {c['in_scope']:,}   (independent second reader agrees)",
-        f"  failed        {c['failed']:,}   changed since analysis {c['changed_since_analysis']:,}   open claims {c['open_batches']:,}",
+        f"  failed        {c['failed']:,}   changed since analysis {c['changed_since_analysis']:,}   open reading batches {c['open_batches']:,}",
         "",
         "In scope by category:",
         *[
@@ -157,7 +157,7 @@ def render_md(c: dict) -> str:
         out.append(f"| {k} | {c['stages'][k]:,} / {c['in_scope']:,} | {meaning[k]} |")
     out += [
         "",
-        f"Failed: {c['failed']:,}. Changed since analysis: {c['changed_since_analysis']:,}. Open claims: {c['open_batches']:,}.",
+        f"Failed: {c['failed']:,}. Changed since analysis: {c['changed_since_analysis']:,}. Open reading batches: {c['open_batches']:,}.",
         "",
         "## Excluded from the read count",
         "",

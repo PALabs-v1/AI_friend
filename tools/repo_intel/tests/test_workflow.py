@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tools.repo_intel import inventory, knowledge, structure, workflow
+from tools.repo_intel import coverage, inventory, knowledge, structure, workflow
 
 from .conftest import git
 from .test_structure import idx, mini  # noqa: F401  (fixtures)
@@ -28,6 +28,27 @@ def edit_and_rescan(kb, path, text):
     git(root, "add", "-A")
     inventory.scan(root, conn)
     structure.build_index(conn, root)
+
+
+def test_stale_review_and_index_are_reported_consistently(kb):
+    conn, _ = kb
+    paths = [
+        r[0]
+        for r in conn.execute(
+            "SELECT path FROM files WHERE in_scope=1 AND present=1 ORDER BY path LIMIT 2"
+        )
+    ]
+    assert len(paths) == 2
+    conn.execute("UPDATE files SET reviewed_hash='old' WHERE path=?", (paths[0],))
+    conn.execute("UPDATE files SET indexed_hash='old' WHERE path=?", (paths[1],))
+    reported = workflow.changes(conn)["changed_since_analysis"]
+    assert set(paths).issubset(reported)
+    assert (
+        workflow.status(conn)["changed_since_analysis"]
+        == coverage.collect(conn)["changed_since_analysis"]
+        == len(reported)
+    )
+    assert "open reading batches" in coverage.render_text(coverage.collect(conn))
 
 
 def test_claim_records_subsystem_revision_and_last_verification(kb):

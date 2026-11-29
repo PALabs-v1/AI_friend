@@ -12,7 +12,7 @@ import json
 import sqlite3
 from collections import deque
 
-from . import knowledge, structure
+from . import coverage, knowledge, structure
 
 
 def _index_health(conn) -> dict:
@@ -39,10 +39,7 @@ def _index_health(conn) -> dict:
         "failed": q(
             "SELECT COUNT(*) FROM files WHERE failure_stage IS NOT NULL AND in_scope=1 AND present=1"
         ),
-        "changed_since_analysis": q(
-            "SELECT COUNT(*) FROM files WHERE in_scope=1 AND present=1 AND ("
-            "(parsed_hash IS NOT NULL AND parsed_hash!=sha256) OR (read_hash IS NOT NULL AND read_hash!=sha256))"
-        ),
+        "changed_since_analysis": coverage.collect(conn)["changed_since_analysis"],
     }
 
 
@@ -123,7 +120,7 @@ def gate(conn, strict: bool = False) -> tuple[bool, list[str]]:
 
 def changes(conn) -> dict:
     rows = conn.execute(
-        "SELECT path, sha256, parsed_hash, read_hash, reviewed_hash, first_snapshot FROM files WHERE in_scope=1 AND present=1"
+        "SELECT path, sha256, parsed_hash, indexed_hash, read_hash, reviewed_hash, verified_hash, first_snapshot FROM files WHERE in_scope=1 AND present=1"
     ).fetchall()
     latest = conn.execute("SELECT MAX(id) FROM snapshots").fetchone()[0]
     return {
@@ -133,8 +130,11 @@ def changes(conn) -> dict:
         "changed_since_analysis": [
             r["path"]
             for r in rows
-            if (r["parsed_hash"] and r["parsed_hash"] != r["sha256"])
-            or (r["read_hash"] and r["read_hash"] != r["sha256"])
+            if any(
+                r[f"{stage}_hash"] is not None and r[f"{stage}_hash"] != r["sha256"]
+                for stage in coverage.STAGES
+                if stage != "classified"
+            )
         ],
         "never_read": [r["path"] for r in rows if not r["read_hash"]],
         "stale_claims": [

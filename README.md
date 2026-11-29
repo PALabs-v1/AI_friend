@@ -333,7 +333,7 @@ This repo is the product: backend, frontend, deployment and the engineering ledg
 | `benchmarks` | Academic benchmarks, result files, research scripts, notebooks. Private for now (not linked here). |
 | [website](https://github.com/PALabs-v1/website) | The public site and documentation hub |
 
-Until the split finishes, the originals (`docs/brain-research*`, `academic_benchmarks/`, `scripts/results/`, `scripts/research/`, `notebooks/`) stay here unchanged. The current design cycle (Brain V4) is recorded in `docs/brain-v4/`; start with `PROJECT_STATE.md`.
+Until the split finishes, the originals (`docs/brain-research*`, `academic_benchmarks/`, `scripts/results/`, `scripts/research/`, `notebooks/`) stay here unchanged. The current design cycle (Brain V4) is recorded in `docs/brain-v4/`; start with `PROJECT_STATE.md`. The [workspace map](docs/engineering/WORKSPACE_MAP.md) explains the local repositories, archives, and cutover boundaries; the [reconciliation checkpoint](docs/engineering/PALABS_RESUME_CHECKPOINT.md) records the review gate and outstanding work.
 
 ## Hardware
 
