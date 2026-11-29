@@ -50,7 +50,7 @@ supporting modalities the Brain drives, not separate pillars.
 This is a solo open-source project, built and documented in the open as it's
 built. `CLAUDE.md` and `.agents/CONTEXT.md` are the engineering ledger — what
 was actually built, what was measured, and what was deliberately left undone.
-Where this file and the ledger disagree, **the ledger is right**.
+The ledger is the engineering record; its dated entries are historical, so check later decisions and the current code before relying on an older entry.
 
 ## What makes it different, technically
 
@@ -59,7 +59,7 @@ about before you read the rest:
 
 - **An endocrine layer, not just a mood score.** `cortisol` and `dopamine` are
   each *tonic + phasic* — a slow baseline that's a pure function of current
-  affect, plus a decaying burst on top (half-life 90s for reward, 600s for
+  affect, plus a decaying burst on top (default half-life 90s for reward, 4,500s for
   stress) fired by real events and decayed by elapsed time, not by a tick.
   Because the two burst channels are independent of the anti-correlated tonic
   terms, the agent can be stressed and rewarded *at the same time* — annoyed
