@@ -2,6 +2,8 @@
 
 Written 2026-10-28 by Claude (orchestrator) before the repository-intelligence work in `/Users/aniketsaha/Projects/PALabs/prompt.md` begins. Purpose: let anyone find and safely return to the interrupted Brain V4 build. Nothing was deleted, stashed, reset, merged or rewritten to produce this file. Every fact below was read from git, GitHub or the V4 records on the date above; section 10 lists what was not checked.
 
+**Historical snapshot.** This file records the state on 2026-10-28; later work advanced through slices 4b and 10a. F1 was fixed in commit `2569ae0a`. F2 (`SQLiteConnection._create_schema` complexity D) was reproduced on 2026-11-30. For current status and safe resume instructions, use [PALABS_RESUME_CHECKPOINT.md](PALABS_RESUME_CHECKPOINT.md), [PROJECT_STATE.md](../brain-v4/PROJECT_STATE.md), and the [slice matrix](../brain-v4/SLICE_STATUS.md). Do not follow section 9 as a current task list.
+
 ## 1. Repository state
 
 | Item | Value | Source |

@@ -142,6 +142,65 @@ def test_short_summary_is_read_but_not_reviewed(ready):
     assert rep["src/app.py"]["read"] and not rep["src/app.py"]["reviewed"]
 
 
+def test_read_but_stale_review_is_redelivered_without_overwriting_read_history(
+    ready, monkeypatch
+):
+    repo, conn = ready
+    monkeypatch.setattr(batch, "CHUNK_BYTES", 60)
+    bid, _, _ = claim_all(*ready, prefix="src/app.py", max_bytes=10000)
+    batch.ack(
+        conn,
+        repo,
+        batch_id=bid,
+        reader="r1",
+        notes=[note("src/app.py", ["handler(event)", "class Router"], summary="short")],
+    )
+    before = [
+        tuple(r)
+        for r in conn.execute("SELECT * FROM chunk_reads ORDER BY file_id, chunk_idx")
+    ]
+    chunks = batch.chunks_of((repo / "src/app.py").read_bytes())
+    seen = set()
+    for index, chunk in enumerate(chunks):
+        second, text, _ = claim_all(
+            *ready, reader="r2", prefix="src/app.py", max_bytes=1
+        )
+        assert second and text.count(">>> FILE path=src/app.py") == 1
+        assert f"chunk={chunk.idx + 1}/{chunk.total}" in text
+        concurrent, concurrent_text, _ = batch.claim(
+            conn,
+            repo,
+            reader="r3",
+            tool_family="codex",
+            prefix="src/app.py",
+        )
+        if concurrent:
+            concurrent_chunk = int(re.search(r"chunk=(\d+)/", concurrent_text).group(1))
+            assert concurrent_chunk != chunk.idx + 1
+            batch.ack(conn, repo, batch_id=concurrent, reader="r3", notes=[])
+        marker = next(
+            word.decode()
+            for word in chunk.data.split()
+            if len(word) >= batch.MIN_TOKEN_LEN
+        )
+        report = batch.ack(
+            conn,
+            repo,
+            batch_id=second,
+            reader="r2",
+            notes=[note("src/app.py", [marker])],
+        )
+        seen.add(chunk.idx)
+        assert report["src/app.py"]["accepted"]
+        assert report["src/app.py"]["reviewed"] is (index == len(chunks) - 1)
+    assert seen == {chunk.idx for chunk in chunks}
+    assert before == [
+        tuple(r)
+        for r in conn.execute("SELECT * FROM chunk_reads ORDER BY file_id, chunk_idx")
+    ]
+    assert claim_all(*ready, reader="r3", prefix="src/app.py")[0] is None
+
+
 def test_missing_note_rejects_that_file_only(ready):
     repo, conn = ready
     bid, _, _ = claim_all(*ready, prefix="src/")
@@ -327,3 +386,39 @@ def test_cli_claim_out_writes_batch_and_prints_manifest_only(ready, tmp_path, ca
     shown = capsys.readouterr().out
     assert rc == 0 and "def handler(event)" in out.read_text()
     assert "def handler(event)" not in shown and "src/app.py" in shown
+
+
+def test_cli_stdout_overflow_releases_claim_and_preserves_read_state(
+    ready, monkeypatch, capsys
+):
+    from tools.repo_intel import cli
+
+    repo, conn = ready
+    db = conn.execute("PRAGMA database_list").fetchone()[2]
+    monkeypatch.setattr(cli, "MAX_STDOUT_BATCH_BYTES", 64)
+    rc = cli.main(
+        [
+            "--root",
+            str(repo),
+            "--db",
+            db,
+            "claim",
+            "--reader",
+            "r1",
+            "--family",
+            "claude",
+            "--prefix",
+            "src/app.py",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert rc == cli.EXIT_INCOMPLETE
+    assert "--out FILE" in captured.err
+    assert ">>> FILE" not in captured.out
+    assert collect(conn)["stages"]["read"] == 0
+    assert collect(conn)["open_batches"] == 0
+    followup, _, _ = batch.claim(
+        conn, repo, reader="r2", tool_family="codex", prefix="src/app.py"
+    )
+    assert followup is not None, "failed stdout delivery must not leave chunks held"
+    batch.ack(conn, repo, batch_id=followup, reader="r2", notes=[])

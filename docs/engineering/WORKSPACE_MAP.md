@@ -1,10 +1,10 @@
 # PALabs workspace map
 
-Snapshot: 2026-11-29. This map describes the local workspace at
+Snapshot: 2026-11-30. This map describes the local workspace at
 `~/Projects/PALabs`, not a single Git repository. The five checkouts below
-are independently versioned; check their current branch, working tree and
-upstream before changing or relying on them. Their local `main` checkouts were
-clean when this map was written. Remote freshness was not checked.
+are independently versioned. After fetching all five `origin` remotes and
+pushing the reconciliation, their local `main` checkouts matched `origin/main`.
+The benchmark correction is at `b4f02ed` in `benchmarks`.
 
 ## Entry points and boundaries
 
@@ -17,7 +17,7 @@ clean when this map was written. Remote freshness was not checked.
 | `website/` | Separately versioned Next.js website, docs and demos. | `website/README.md` |
 | `AI_friend-research-data/` | Local, non-Git archive of reports, results and archived drafts. | `AI_friend-research-data/README.md`, `INDEX.md`, `MANIFEST.tsv` |
 | `brain-v4/` | Local historical V4 base archive, not the live V4 ledger. | `brain-v4/README.md`; use [D-011](../brain-v4/DECISION_LOG.md) for its current status |
-| `prompt.md` | Local repository-intelligence directive and its acceptance gates. | `prompt.md`; [roadmap checkpoint](ROADMAP_CHECKPOINT.md) records the earlier interruption |
+| `prompt.md` | Local repository-intelligence directive and its acceptance gates. | `prompt.md`; [reconciliation checkpoint](PALABS_RESUME_CHECKPOINT.md) records the current review gate; [roadmap checkpoint](ROADMAP_CHECKPOINT.md) records the earlier interruption |
 
 Workspace paths in the table are relative to `~/Projects/PALabs`; the links
 within this document point into the product repository. The root `AGENTS.md`,
@@ -31,13 +31,22 @@ the organization layout; no separate `.github` repository is present at this
 workspace root. `.github/` directories inside a checkout are part of that
 checkout, not additional repositories.
 
+At this snapshot the product repo has 12 linked worktrees including the main
+checkout. Its 11 non-main worktrees contain uncommitted changes or local
+environment files and are preserved; their branches and dirty-path counts are
+listed in the [resume checkpoint](PALABS_RESUME_CHECKPOINT.md). The local
+workspace inventory deliberately excludes external worktrees and records the
+in-repository `.claude/worktrees` directories as excluded.
+
 ## Sources of truth and the pending cutover
 
 Runtime claims must be checked against the applicable code revision. For V4,
 the decision log records owner choices and `docs/brain-v4/PROJECT_STATE.md`
 is the working status ledger; compare its dated progress entries and results
-with its header until the status is reconciled. The engineering context ledger
-is historical where later decisions or current code supersede it.
+with the [slice matrix](../brain-v4/SLICE_STATUS.md) for detail and uncertainty.
+The [decision crosswalk](PALABS_DECISION_CROSSWALK.md) links standing
+directions to their records. The engineering context ledger is historical where
+later decisions or current code supersede it.
 
 [D-037](../brain-v4/DECISION_LOG.md) records the split as **copy now, delete
 later**. The V2/V3 copies in `brain-research/` retain provenance; product-side
@@ -58,7 +67,8 @@ repositories. Repository visibility and licenses were not checked live.
 
 ## Research archive scope
 
-On 2026-11-29, a local comparison found 228 files excluding `MANIFEST.tsv`.
+On 2026-11-29, a local comparison before the supplemental manifest was added
+found 228 files excluding `MANIFEST.tsv`.
 All 178 manifest entries existed and matched their recorded size and SHA-256;
 50 additional files were outside the manifest: 48 under `codex-drafts/`, plus
 `README.md` and `INDEX.md`. The manifest itself is a separate metadata file.
@@ -67,9 +77,11 @@ generated index dates from 2026-09-26 and cannot be treated as a complete
 inventory of later additions. The draft archive guide identifies those drafts
 as provenance before review; do not restore them over reviewed code.
 
-The separate local `ADDITIONAL_MANIFEST.tsv` now inventories the 50 extra
-files with size and SHA-256. The original generated manifest remains unchanged. Do not silently treat the existing manifest as proof
-that every file in the archive has been verified.
+The separate local `ADDITIONAL_MANIFEST.tsv` inventories the 50 extra files
+with size and SHA-256. The original generated manifest remains unchanged. The
+supplemental manifest is local and is not part of the 228-file count above. Do
+not silently treat either manifest as proof that the archive has an
+independent expected inventory.
 
 ## Working across boundaries
 

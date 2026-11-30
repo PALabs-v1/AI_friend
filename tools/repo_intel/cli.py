@@ -16,6 +16,7 @@ from . import batch, coverage, gitinfo, inventory
 from .db import CorruptIndex, connect
 
 EXIT_OK, EXIT_INCOMPLETE, EXIT_DRIFT = 0, 1, 2
+MAX_STDOUT_BATCH_BYTES = 12_000
 
 
 def _paths(args: argparse.Namespace) -> tuple[Path, Path]:
@@ -114,12 +115,18 @@ def cmd_coverage(a: argparse.Namespace) -> int:
 
 def cmd_claim(a: argparse.Namespace) -> int:
     root, db = _paths(a)
+    # Keep routine console batches under the output cap. A single chunk can
+    # still exceed the cap; in that case the batch is released below and the
+    # caller must use --out so the complete bytes are inspectable.
+    max_bytes = a.max_bytes
+    if not a.out:
+        max_bytes = min(max_bytes, MAX_STDOUT_BATCH_BYTES - 1_024)
     bid, text, warnings = batch.claim(
         connect(db),
         root,
         reader=a.reader,
         tool_family=a.family,
-        max_bytes=a.max_bytes,
+        max_bytes=max_bytes,
         max_files=a.max_files,
         prefix=a.prefix,
         ttl_min=a.ttl,
@@ -142,6 +149,15 @@ def cmd_claim(a: argparse.Namespace) -> int:
                 where = line.split(" chunk=")[1].split(" category")[0]
                 print(f"  {line[4:].split(' sha256=')[0]}  chunk {where}")
     else:
+        if len(text.encode("utf-8")) > MAX_STDOUT_BATCH_BYTES:
+            # Close without recording any read: truncated tool output is not
+            # delivery. A file-backed batch can be inspected without truncation.
+            batch.ack(connect(db), root, batch_id=bid, reader=a.reader, notes=[])
+            print(
+                "batch too large for stdout; retry claim with --out FILE",
+                file=sys.stderr,
+            )
+            return EXIT_INCOMPLETE
         print(text, end="")
     print(
         f"claimed {bid}; acknowledge with: ack {bid} --reader {a.reader} --notes <file.jsonl>",
@@ -252,8 +268,8 @@ def cmd_resume(a: argparse.Namespace) -> int:
         "run `inventory` to absorb drift"
         if s.drift
         else "claim the next batch: `claim --reader NAME --family FAMILY`"
-        if c["unread"]
-        else "all in-scope files read: review notes, then verify with a second reader"
+        if c["unread"] or c["stages"]["reviewed"] < c["in_scope"]
+        else "all files read and reviewed; file-level second-reader verification is not implemented (claim verification is separate)"
     )
     print(f"next: {nxt}")
     return EXIT_OK
@@ -294,7 +310,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="exit 1 if files are unread or failed, 2 on drift",
     )
-    sp = add("claim", cmd_claim, "reserve and print the next batch of unread files")
+    sp = add(
+        "claim", cmd_claim, "reserve unread files or redeliver files needing review"
+    )
     sp.add_argument("--reader", required=True)
     sp.add_argument(
         "--family", required=True, help="tool family: claude, codex, agy, human"

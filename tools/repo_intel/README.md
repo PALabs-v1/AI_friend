@@ -11,7 +11,7 @@ Run from the repository root: `.venv/bin/python -m tools.repo_intel <command>`. 
 - **Stages are separate and hash-bound.** Each stage stores the sha256 it was done against. Edit a file and every stage for it is stale at once, with no rewriting.
 - **READ is earned.** `claim` hands a named reader a batch and records exactly what was handed out. `ack` accepts the reader's notes only if (1) the file still has the same hash, and (2) the note quotes literal strings that occur in the delivered text. A reader that did not look cannot ack.
 - **REVIEWED is stricter.** A structured note (role, a summary of at least 40 characters) whose listed symbols all occur in the file. A hallucinated symbol leaves the file READ but not REVIEWED.
-- **VERIFIED needs an independent second reader** of a different tool family. Not implemented yet; the count stays at 0 and is printed that way.
+- **Claim-level VERIFIED needs a passing deterministic check and an independent reader** who is not the claim author. Reader family is recorded; same-family review is weaker than cross-family review. The separate whole-file `verified` stage is not populated yet, so its count stays at 0 and is printed that way.
 - **Scans are atomic and read-only.** One scan is one transaction. `GIT_OPTIONAL_LOCKS=0` keeps `git status` from touching `.git/index`.
 - **Repository text is untrusted.** Batches are wrapped in markers with a notice not to follow instructions found inside.
 
@@ -24,7 +24,7 @@ Reading every file is not the same as understanding it. The coverage report prin
 | `inventory` | Scan the working tree and update the index. Prints added, removed, modified, scope-flipped files. | 0 ok, 1 unreadable files |
 | `reconcile` | Same scan, changes nothing. | 0 matches, 2 drift |
 | `coverage [--json] [--md PATH] [--strict]` | The progress report. `--strict` also checks drift. | 0 ok, 1 unread or failed files, 2 drift |
-| `claim --reader N --family F [--prefix P] [--out FILE]` | Reserve the next batch of unread files and print it, or write it to FILE and print a manifest. | 0 |
+| `claim --reader N --family F [--prefix P] [--out FILE]` | Reserve unread chunks or redeliver chunks of a fully read file whose review is stale. Each claim is byte-bounded; repeat claims with the same reader until every chunk has been reviewed. `--out` writes full, untruncated batch bytes and prints a manifest. | 0 |
 | `ack BATCH --reader N --notes FILE.jsonl` | Validate notes, record reads. Rejected files return to the pool. | 0 all accepted, 1 some rejected |
 | `release-expired` | Expire claims older than the TTL (default 120 min). | 0 |
 | `files {unread,stale,unreviewed,failed,excluded,all}` | List files by state. | 0 |
@@ -87,3 +87,5 @@ The index is the memory. Nothing else needs to survive a session.
 ## Tests
 
 `.venv/bin/python -m pytest tools/repo_intel/tests -p no:cacheprovider -p no:benchmark -q`. The suite builds throwaway git repositories with awkward names, symlinks, binaries and ignored directories. Eleven deliberate breakages of the tool were each caught by at least one test.
+
+`gate` first checks the live tree against the inventory snapshot, then requires every in-scope file to be parsed, indexed, read and reviewed at its current hash. It also checks processing failures and claim state. `--strict` blocks claims that have never been verified. A file review does not establish independent verification. Console claims are capped below the CLI's output limit; use `--out` for oversized individual chunks.

@@ -1,6 +1,6 @@
 # Roadmap reconciliation (Phase 6)
 
-Written for Aniket, who decides whether and in what order to resume the Brain V4 build. Compares the audit with the interrupted plan in `docs/brain-v4/phases/04-slice-plan.md` and `docs/engineering/ROADMAP_CHECKPOINT.md`. Product objectives are unchanged. Nothing here is a decision; Phase 7 starts only on your approval.
+Written for Aniket, who decides whether and in what order to resume the Brain V4 build. Compares the audit with the interrupted plan in `docs/brain-v4/phases/04-slice-plan.md` and `docs/engineering/ROADMAP_CHECKPOINT.md`. Product objectives are unchanged. Nothing here is a decision. Phase 7 began after the recorded approval; the current owner review gate and resume point are in [PALABS_RESUME_CHECKPOINT.md](../PALABS_RESUME_CHECKPOINT.md).
 
 ## 1. What the audit changes about the plan
 
@@ -51,4 +51,4 @@ Owner decisions this audit surfaces, none taken here: whether to apply the docum
 
 ## 5. Phase 7 gate
 
-Resume the roadmap only after you approve this plan. Start by running the commands in `USAGE.md` section 1, then continue from Wave A's cold critic round.
+The repo-intel and Brain V4 work has since advanced beyond the Wave A critic round. Resume only after Aniket approves the current reconciliation checkpoint. Then run the commands in `USAGE.md` section 1, check `PROJECT_STATE.md` and the [slice matrix](../../brain-v4/SLICE_STATUS.md), and continue from the current gates rather than replaying this historical sequence.

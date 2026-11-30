@@ -35,7 +35,7 @@ python -m tools.repo_intel gate [--strict]          # exit 1 while evidence is s
 python -m tools.repo_intel map [--out FILE]         # the architecture map
 ```
 
-Run `gate` before reporting any task DONE. It exits 1 and prints why while: files are not parsed at their current hash, a processing failure is open, files changed since analysis, a claim is stale or disputed (`--strict` also blocks never-verified claims). A wrong claim is not deleted; `claims supersede OLD --by NEW` keeps it in the ledger as `superseded` and takes it out of the gate.
+Run `gate` before reporting any task DONE. It scans the live tree against the inventory first and exits 1 on drift or scan failures. It also exits 1 while any in-scope file is not parsed, indexed, read, or reviewed at its current hash; files changed since analysis; or a claim is stale or disputed. `--strict` also blocks claims that have never been verified. A wrong claim is not deleted; `claims supersede OLD --by NEW` keeps it in the ledger as `superseded` and takes it out of the gate.
 
 Claim states against the directive's names: `verified` = VERIFIED (deterministic check plus independent reader); `supported` = PARTIALLY_VERIFIED (deterministic check or intact evidence only, never runtime-verified unless the check is `runtime`); `unverified` = UNVERIFIED; `refuted` = CONTRADICTED (the contradicting evidence is stored on the claim); `stale` = STALE; `disputed` and `superseded` are additional.
 

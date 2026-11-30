@@ -27,6 +27,9 @@ def _index_health(conn) -> dict:
         "parsed_current": q(
             "SELECT COUNT(*) FROM files WHERE in_scope=1 AND present=1 AND parsed_hash=sha256"
         ),
+        "indexed_current": q(
+            "SELECT COUNT(*) FROM files WHERE in_scope=1 AND present=1 AND indexed_hash=sha256"
+        ),
         "read_current": q(
             "SELECT COUNT(*) FROM files WHERE in_scope=1 AND present=1 AND read_hash=sha256"
         ),
@@ -76,7 +79,8 @@ def render_status(s: dict) -> str:
     L = [
         f"revision {s['head']}  {'DIRTY working tree' if s['dirty'] else 'clean'}  snapshot #{s['snapshot']}",
         (
-            f"files in scope {s['in_scope']}: parsed {s['parsed_current']}, read {s['read_current']}, "
+            f"files in scope {s['in_scope']}: parsed {s['parsed_current']}, indexed {s['indexed_current']}, "
+            f"read {s['read_current']}, "
             f"reviewed {s['reviewed_current']}, verified (second reader) {s['verified_current']}, "
             f"failed {s['failed']}, changed since analysis {s['changed_since_analysis']}"
         ),
@@ -96,6 +100,18 @@ def gate(conn, strict: bool = False) -> tuple[bool, list[str]]:
     if s["parsed_current"] != s["in_scope"]:
         why.append(
             f"{s['in_scope'] - s['parsed_current']} in-scope file(s) are not parsed at their current hash; run inventory and index"
+        )
+    if s["indexed_current"] != s["in_scope"]:
+        why.append(
+            f"{s['in_scope'] - s['indexed_current']} in-scope file(s) are not indexed at their current hash; run index"
+        )
+    if s["read_current"] != s["in_scope"]:
+        why.append(
+            f"{s['in_scope'] - s['read_current']} in-scope file(s) have not been read at their current hash"
+        )
+    if s["reviewed_current"] != s["in_scope"]:
+        why.append(
+            f"{s['in_scope'] - s['reviewed_current']} in-scope file(s) have not been reviewed at their current hash"
         )
     if s["failed"]:
         why.append(f"{s['failed']} file(s) have an unresolved processing failure")

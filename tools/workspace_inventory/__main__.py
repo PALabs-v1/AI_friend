@@ -85,7 +85,7 @@ def digest(path: Path) -> str:
     return h.hexdigest()
 
 
-def git_files(repo: Path) -> tuple[set[bytes], str | None]:
+def git_files(repo: Path) -> tuple[set[bytes], set[bytes], str | None]:
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     try:
         r = subprocess.run(
@@ -94,9 +94,46 @@ def git_files(repo: Path) -> tuple[set[bytes], str | None]:
             check=True,
             env=env,
         )
-        return set(r.stdout.split(b"\0")) - {b""}, None
+        stages = subprocess.run(
+            ["git", "-C", str(repo), "ls-files", "--stage", "-z"],
+            capture_output=True,
+            check=True,
+            env=env,
+        ).stdout.split(b"\0")
+        submodules = {
+            row.split(b"\t", 1)[1]
+            for row in stages
+            if row.startswith(b"160000 ") and b"\t" in row
+        }
+        return set(r.stdout.split(b"\0")) - {b""}, submodules, None
     except (OSError, subprocess.CalledProcessError) as e:
-        return set(), str(e)
+        return set(), set(), str(e)
+
+
+def git_snapshot(repo: Path) -> tuple[dict, set[bytes], str | None]:
+    """Record repository state and untracked paths without reading their contents."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    try:
+
+        def run(*args: str) -> bytes:
+            return subprocess.run(
+                ["git", "-C", str(repo), *args],
+                capture_output=True,
+                check=True,
+                env=env,
+            ).stdout
+
+        head = run("rev-parse", "HEAD").decode("ascii").strip()
+        branch = (
+            run("branch", "--show-current").decode("utf-8", "surrogateescape").strip()
+        )
+        changes = run("status", "--porcelain=v1", "-z", "--untracked-files=all")
+        untracked = set(
+            run("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")
+        ) - {b""}
+        return {"head": head, "branch": branch, "dirty": bool(changes)}, untracked, None
+    except (OSError, subprocess.CalledProcessError, UnicodeError) as e:
+        return {}, set(), str(e)
 
 
 def inventory(root: Path) -> dict:
@@ -104,17 +141,36 @@ def inventory(root: Path) -> dict:
     records: list[dict] = []
     errors: list[dict] = []
 
-    def scan(path: Path, base: Path, tracked: set[bytes] | None) -> None:
+    def scan(
+        path: Path,
+        base: Path,
+        tracked: set[bytes] | None,
+        untracked: set[bytes] | None = None,
+        submodules: set[bytes] | None = None,
+    ) -> None:
         rel = path.relative_to(root).as_posix()
         try:
             st = path.lstat()
             record = {"path": rel, "size": st.st_size}
             if tracked is not None:
-                record["tracked"] = os.fsencode(str(path.relative_to(base))) in tracked
+                git_path = os.fsencode(str(path.relative_to(base)))
+                record["tracked"] = git_path in tracked
+                if (
+                    not stat.S_ISDIR(st.st_mode)
+                    and not record["tracked"]
+                    and untracked is not None
+                ):
+                    record["git_state"] = (
+                        "untracked" if git_path in untracked else "ignored"
+                    )
             if stat.S_ISLNK(st.st_mode):
                 record.update(kind="symlink", disposition="excluded: symlink")
             elif stat.S_ISDIR(st.st_mode):
-                if path.name in SKIP_DIRS or (
+                if tracked is not None and git_path in (submodules or set()):
+                    record.update(
+                        kind="directory", disposition="excluded: git submodule"
+                    )
+                elif path.name in SKIP_DIRS or (
                     path.name == "worktrees" and path.parent.name == ".claude"
                 ):
                     record.update(
@@ -130,7 +186,7 @@ def inventory(root: Path) -> dict:
                             key=lambda p: os.fsencode(p.name),
                         )
                     for child in children:
-                        scan(child, base, tracked)
+                        scan(child, base, tracked, untracked, submodules)
                     return
             elif not stat.S_ISREG(st.st_mode):
                 record.update(kind="other", disposition="excluded: special file")
@@ -168,15 +224,47 @@ def inventory(root: Path) -> dict:
     repositories = {}
     for name in REPOS:
         repo = root / name
-        tracked, error = git_files(repo)
-        repositories[name] = {"git_metadata_error": error}
+        tracked, submodules, error = git_files(repo)
+        snapshot, untracked, snapshot_error = git_snapshot(repo)
+        repositories[name] = {**snapshot, "git_metadata_error": error or snapshot_error}
         if error:
             errors.append(
                 {"path": name, "error": "Git tracked-file inventory unavailable"}
             )
+        if snapshot_error:
+            errors.append({"path": name, "error": "Git working-tree state unavailable"})
         # Fail closed: an unavailable index must not turn a checkout into an
         # archive whose non-Git text files would otherwise be hashed.
-        scan(repo, repo, tracked)
+        start = len(records)
+        scan(repo, repo, tracked, untracked if not snapshot_error else None, submodules)
+        discovered = {r["path"] for r in records[start:]}
+        excluded_dirs = [
+            r["path"] + "/"
+            for r in records[start:]
+            if r.get("kind") == "directory" and r["disposition"].startswith("excluded:")
+        ]
+        for raw in sorted(tracked):
+            relative = os.fsdecode(raw)
+            workspace_path = (Path(name) / relative).as_posix()
+            if workspace_path in discovered:
+                continue
+            if any(workspace_path.startswith(prefix) for prefix in excluded_dirs):
+                disposition = "excluded: under excluded directory (presence unknown)"
+            elif os.path.lexists(repo / relative):
+                disposition = "unobserved: existing tracked path"
+                errors.append(
+                    {"path": workspace_path, "error": "tracked path not enumerated"}
+                )
+            else:
+                disposition = "missing: tracked path"
+            records.append(
+                {
+                    "path": workspace_path,
+                    "tracked": True,
+                    "kind": "unknown",
+                    "disposition": disposition,
+                }
+            )
     for name in ARCHIVES:
         scan(root / name, root / name, None)
     scan(root / "prompt.md", root, None)
@@ -194,9 +282,17 @@ def main() -> int:
     parser.add_argument(
         "--out", type=Path, required=True, help="Private local JSON output path"
     )
+    parser.add_argument(
+        "--overwrite", action="store_true", help="Replace an existing output file"
+    )
     args = parser.parse_args()
     result = inventory(args.workspace)
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | (os.O_TRUNC if args.overwrite else os.O_EXCL)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
     fd = os.open(args.out, flags, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:

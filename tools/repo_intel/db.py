@@ -106,6 +106,18 @@ CREATE TABLE IF NOT EXISTS chunk_reads (
     PRIMARY KEY (file_id, sha256, chunk_idx, reader)
 );
 
+-- Separate from READ evidence: a single reader must acknowledge every chunk
+-- with a valid structured note before a stale review becomes current.
+CREATE TABLE IF NOT EXISTS review_chunk_reads (
+    file_id INTEGER NOT NULL REFERENCES files (id),
+    sha256 TEXT NOT NULL,
+    chunk_idx INTEGER NOT NULL,
+    reader TEXT NOT NULL,
+    batch_id TEXT NOT NULL,
+    acked_at TEXT NOT NULL,
+    PRIMARY KEY (file_id, sha256, chunk_idx, reader)
+);
+
 CREATE TABLE IF NOT EXISTS notes (
     id INTEGER PRIMARY KEY,
     file_id INTEGER NOT NULL REFERENCES files (id),

@@ -540,3 +540,15 @@ Blind critics (Claude and Codex, round 1) both picked variant B over A and faile
 **Status:** RESOLVED (2026-10-30, Claude, per the standing protocol) · **Blocking:** no
 
 Slice 10a (persona value screen) shipped behind `PERSONA_VALUE_SCREEN_ENABLED` (default false). The phrase-pattern builder won a blind two-critic tournament; the lemma-lexicon builder is deleted. Round 1 failed both builds; round 2 (Codex) failed the winner on named defects; the last fixes were made with tests and not re-reviewed (cap of 2 rounds). Held-out recall was 0.925 before the last pass; the post-fix 40/40 is contaminated (the builder tuned on three held-out misses it read in the report), so the final critic loop needs a fresh held-out set. Known limits stay: mention-not-use, lexicon-free paraphrase, other languages. Unreviewed fixes are listed in the results README.
+
+---
+
+## D-073: Reconciliation, API keys and the review stop
+**Status:** RESOLVED (2026-11-29, Aniket) · **Blocking:** roadmap resumption
+
+Aniket directed the PALabs reconciliation to proceed on `main`, with changes
+pushed directly to `main`, and to stop for his review before resuming the
+original roadmap. He said no third-party API key is needed for now. This is not
+a decision to remove the existing optional provider or to enable it. Existing
+home-GPU and model-run gates remain in force. The reconciliation records its
+scope and outstanding issues in `docs/engineering/PALABS_RESUME_CHECKPOINT.md`.

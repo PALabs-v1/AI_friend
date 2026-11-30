@@ -4,12 +4,12 @@
 
 ```yaml
 cycle: brain-v4-design
-current_phase: 04          # approved V4 slice plan; implementation underway
-status: in-progress        # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: null                   # reconciliation underway; roadmap resume awaits owner review
+current_phase: 04          # approved V4 slice plan; awaiting owner review to resume
+status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
+blocked_on: Aniket review of the PALabs reconciliation checkpoint and explicit approval to resume the roadmap
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
-last_updated: 2026-11-29
+last_updated: 2026-11-30
 last_agent: codex
 ```
 
@@ -19,11 +19,12 @@ Aniket, 2026-10-28: shift the focus from long training runs to working out the b
 
 The target and its rules were set earlier and still hold: D-001 to D-008 (`06-decisions.md`).
 
-## Current reconciliation (2026-11-29)
+## Current reconciliation (2026-11-30)
 
 The plan was approved in D-041 and work proceeded through slices 4b and 10a;
 the older phase table and progress rows below are retained as history. The
 current workspace checkpoint is `docs/engineering/PALABS_RESUME_CHECKPOINT.md`.
+The complete recorded slice matrix is [SLICE_STATUS.md](SLICE_STATUS.md).
 Aniket requested a stop for review after reconciliation. No third-party API
 key is needed for now; the existing optional provider has not been removed.
 
@@ -39,9 +40,10 @@ key is needed for now; the existing optional provider has not been removed.
 | 10a | Flagged value screen landed. Final fixes lack re-review; post-fix held-out result is contaminated. Fresh held-out data is needed; see D-072. |
 | 8, 11, 12, 15 | Planned; no completion evidenced in this progress log. Check source before resuming. |
 
-These statements describe the recorded state at `5db22edc`, not a fresh runtime
-or model evaluation. Do not treat a flag-off implementation as an acceptance
-pass. Apply the existing two-round critic cap to each unit.
+These rows summarize the committed records and source reviewed at
+`0585018d`; they are not fresh runtime or model evaluations. Do not treat a
+flag-off implementation as an acceptance pass. Apply the existing two-round
+critic cap to each unit.
 
 ## Where the other work stood on 2026-10-28
 

@@ -166,7 +166,7 @@ def cmd_renote(a: argparse.Namespace) -> int:
 
 
 def cmd_workflow(a: argparse.Namespace) -> int:
-    from . import audit, gitinfo, workflow
+    from . import audit, gitinfo, inventory, workflow
 
     root, conn = _conn(a)
     from . import knowledge
@@ -176,6 +176,15 @@ def cmd_workflow(a: argparse.Namespace) -> int:
         s = workflow.status(conn)
         print(json.dumps(s, indent=2) if a.json else workflow.render_status(s))
     elif a.cmd == "gate":
+        current = inventory.scan(root, conn, apply=False, actor=a.actor)
+        if current.drift or current.failures:
+            print(
+                "BLOCKED: the live working tree differs from the indexed snapshot; run inventory and index"
+            )
+            if current.failures:
+                for path in current.failures[:20]:
+                    print(f"  FAILED {path}")
+            return 1
         ok, why = workflow.gate(conn, a.strict)
         for w in why:
             print("BLOCKED:", w)

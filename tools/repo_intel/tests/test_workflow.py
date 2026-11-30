@@ -132,6 +132,9 @@ def test_staleness_propagates_to_dependent_claims(kb):
 
 def test_gate_closes_on_stale_or_disputed_and_opens_after_supersede(kb):
     conn, root = kb
+    conn.execute(
+        "UPDATE files SET read_hash=sha256, reviewed_hash=sha256 WHERE in_scope=1 AND present=1"
+    )
     cid = add(
         kb,
         text="the audio.play subject has a subscriber in core.py",
@@ -170,6 +173,62 @@ def test_gate_closes_when_a_file_changed_after_analysis(kb):
     )  # inventory sees the new hash; the parsed stage is now behind
     ok, why = workflow.gate(conn)
     assert not ok and any("not parsed" in w or "changed since" in w for w in why)
+
+
+def test_gate_requires_current_read_and_review_even_without_stale_hashes(kb):
+    conn, _ = kb
+    conn.execute(
+        "UPDATE files SET read_hash=sha256, reviewed_hash=sha256 WHERE in_scope=1 AND present=1"
+    )
+    assert workflow.gate(conn)[0]
+    path = conn.execute(
+        "SELECT path FROM files WHERE in_scope=1 AND present=1 LIMIT 1"
+    ).fetchone()[0]
+    conn.execute("UPDATE files SET indexed_hash=NULL WHERE path=?", (path,))
+    ok, why = workflow.gate(conn)
+    assert not ok and any("not indexed" in w for w in why)
+    conn.execute("UPDATE files SET indexed_hash=sha256 WHERE path=?", (path,))
+    assert workflow.gate(conn)[0]
+    conn.execute(
+        "UPDATE files SET read_hash=NULL, reviewed_hash=NULL WHERE path=?", (path,)
+    )
+    ok, why = workflow.gate(conn)
+    assert (
+        not ok
+        and any("not been read" in w for w in why)
+        and any("not been reviewed" in w for w in why)
+    )
+    conn.execute("UPDATE files SET read_hash=sha256 WHERE path=?", (path,))
+    ok, why = workflow.gate(conn)
+    assert not ok and any("not been reviewed" in w for w in why)
+
+
+def test_gate_command_checks_live_tree_before_using_snapshot(kb, capsys):
+    from tools.repo_intel.cli import main
+
+    conn, root = kb
+    db = conn.execute("PRAGMA database_list").fetchone()[2]
+    (root / "backend/app/util.py").write_text("def helper():\n    return 'live edit'\n")
+    rc = main(["--root", str(root), "--db", db, "gate"])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "live working tree differs" in captured.out
+    assert "gate: open" not in captured.out
+
+
+def test_resume_does_not_claim_whole_file_second_reader_verification_exists(kb, capsys):
+    from tools.repo_intel.cli import main
+
+    conn, root = kb
+    db = conn.execute("PRAGMA database_list").fetchone()[2]
+    conn.execute(
+        "UPDATE files SET read_hash=sha256, reviewed_hash=sha256 WHERE in_scope=1 AND present=1"
+    )
+    assert main(["--root", str(root), "--db", db, "resume"]) == 0
+    output = capsys.readouterr().out
+    assert "all files read and reviewed" in output
+    assert "file-level second-reader verification is not implemented" in output
+    assert "verify with a second reader" not in output
 
 
 def test_impact_follows_importers_tests_and_subjects(kb):

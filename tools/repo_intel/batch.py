@@ -94,7 +94,7 @@ def claim(
     prefix: str = "",
     ttl_min: int = DEFAULT_TTL_MIN,
 ) -> tuple[str | None, str, list[str]]:
-    """Reserve a batch of unread in-scope chunks. Returns (batch_id, text, warnings)."""
+    """Reserve unread chunks or redeliver a fully read file needing review."""
     warnings: list[str] = []
     with txn(conn):
         _expire(conn, ttl_min)
@@ -102,7 +102,7 @@ def claim(
         rows = conn.execute(
             """SELECT * FROM files
                WHERE present=1 AND in_scope=1 AND failure_stage IS NULL
-                 AND (read_hash IS NULL OR read_hash != sha256)
+                 AND (read_hash IS NULL OR read_hash != sha256 OR reviewed_hash IS NULL OR reviewed_hash != sha256)
                  AND path LIKE ? ESCAPE '\\'
                ORDER BY path_b""",
             (
@@ -142,16 +142,28 @@ def claim(
                     (f["id"], f["sha256"]),
                 )
             }
+            review_only = f["read_hash"] == f["sha256"]
+            if review_only:
+                # Review is per reader and cannot reuse old read records.
+                done = {
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT chunk_idx FROM review_chunk_reads WHERE file_id=? AND sha256=? AND reader=?",
+                        (f["id"], f["sha256"], reader),
+                    )
+                }
             took = False
             for ch in chunks_of(data):
                 if ch.idx in done or ch.idx in held:
                     continue
-                if used + len(ch.data) > max_bytes and items:
+                rendered = _render(f, ch)
+                rendered_bytes = len(rendered.encode("utf-8"))
+                if used + rendered_bytes > max_bytes and items:
                     break
                 items.append((f["id"], f["sha256"], ch.idx, ch.total))
-                used += len(ch.data)
+                used += rendered_bytes
                 took = True
-                out.append(_render(f, ch))
+                out.append(rendered)
             nfiles += int(took)
         if not items:
             return None, "", warnings
@@ -289,15 +301,33 @@ def _ack_file(
     )
     now = utcnow()
     total = _total(conn, batch["id"], f["id"])
+    # A concurrent review may have completed after this batch was delivered;
+    # the original read evidence must still be preserved in that case.
+    review_only = f["read_hash"] == sha
+    valid_review_note = symbols_ok and len(summary) >= MIN_SUMMARY and bool(role)
     for r in items:
         conn.execute(
             "UPDATE batch_items SET acked=1 WHERE batch_id=? AND file_id=? AND chunk_idx=?",
             (batch["id"], f["id"], r["chunk_idx"]),
         )
-        conn.execute(
-            "INSERT OR REPLACE INTO chunk_reads VALUES (?,?,?,?,?,?,?)",
-            (f["id"], sha, r["chunk_idx"], total, batch["id"], batch["reader"], now),
-        )
+        if not review_only:
+            conn.execute(
+                "INSERT OR REPLACE INTO chunk_reads VALUES (?,?,?,?,?,?,?)",
+                (
+                    f["id"],
+                    sha,
+                    r["chunk_idx"],
+                    total,
+                    batch["id"],
+                    batch["reader"],
+                    now,
+                ),
+            )
+        if valid_review_note:
+            conn.execute(
+                "INSERT OR IGNORE INTO review_chunk_reads VALUES (?,?,?,?,?,?)",
+                (f["id"], sha, r["chunk_idx"], batch["reader"], batch["id"], now),
+            )
     conn.execute(
         "INSERT INTO notes (file_id, sha256, batch_id, reader, tool_family, role, summary, symbols, depends_on, uncertainties, evidence, symbols_ok, created_at)"
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -321,15 +351,15 @@ def _ack_file(
         "SELECT COUNT(DISTINCT chunk_idx) FROM chunk_reads WHERE file_id=? AND sha256=?",
         (f["id"], sha),
     ).fetchone()[0]
-    read = have >= total
+    read = f["read_hash"] == sha or have >= total
     reviewed = False
     if read:
         conn.execute("UPDATE files SET read_hash=? WHERE id=?", (sha, f["id"]))
-        ok_note = conn.execute(
-            "SELECT 1 FROM notes WHERE file_id=? AND sha256=? AND symbols_ok=1 AND length(summary)>=? AND length(role)>0 LIMIT 1",
-            (f["id"], sha, MIN_SUMMARY),
-        ).fetchone()
-        if ok_note:
+        reviewed_chunks = conn.execute(
+            "SELECT COUNT(DISTINCT chunk_idx) FROM review_chunk_reads WHERE file_id=? AND sha256=? AND reader=?",
+            (f["id"], sha, batch["reader"]),
+        ).fetchone()[0]
+        if reviewed_chunks >= total:
             conn.execute("UPDATE files SET reviewed_hash=? WHERE id=?", (sha, f["id"]))
             reviewed = True
     return {

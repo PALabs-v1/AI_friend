@@ -4,6 +4,16 @@
 >
 > Nothing else is needed. This file finds where the cycle is and does the next piece.
 
+## Current owner review gate
+
+As of 2026-11-30, D-073 records Aniket's instruction to stop for review after
+the PALabs reconciliation. Read
+[`docs/engineering/PALABS_RESUME_CHECKPOINT.md`](../../engineering/PALABS_RESUME_CHECKPOINT.md)
+first. If it says **awaiting owner review**, report that checkpoint and do not
+start the V4 roadmap, model-backed runs, or GPU work until Aniket explicitly
+approves resumption. A project status of `in-progress` describes the cycle; it
+does not grant that approval. After approval, continue with the steps below.
+
 ## 1. Find where you are
 
 Read `docs/brain-v4/PROJECT_STATE.md`.
