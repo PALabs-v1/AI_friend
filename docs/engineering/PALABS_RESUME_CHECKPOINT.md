@@ -94,9 +94,11 @@ its F1/F2 and Wave A resume steps are not current instructions.
   direct belief-writing or contradiction call outside the store. Dynamic paths
   have not been ruled out. Do not silently choose an interpretation; resolve
   the record before choosing the implementation sequence.
-- F1 in the October checkpoint was fixed in `2569ae0a`. F2 remains: running
-  `python -m radon cc backend/app/state/sqlite_fallback.py --min D` on
-  2026-11-30 reports `SQLiteConnection._create_schema` at complexity D.
+- F1 in the October checkpoint was fixed in `2569ae0a`. F2 was still present on
+  2026-11-30. It was fixed on 2026-12-01 with the other CI failures (a second
+  D-rated function, `value_screen._scan`, the slice 10a README wording and the
+  V6 timing limit, D-074). This did not resume the roadmap. The changed files
+  need fresh repo-intel receipts at resume step 3.
 
 ## Repository intelligence status
 

@@ -8,6 +8,61 @@ from datetime import date, datetime
 
 logger = logging.getLogger("sqlite_fallback")
 
+# Columns that older databases may lack, added in place on startup.
+_PROVENANCE_COLUMNS = (("embedding_model", "TEXT"), ("embedding_dim", "INTEGER"))
+_SESSION_TRUST_COLUMNS = tuple(
+    (name, "REAL DEFAULT 0.5")
+    for name in ("trust_benevolence", "trust_competence", "trust_integrity")
+)
+# Shared by `memories` and `archived_memories`.
+_MEMORY_MIGRATION_COLUMNS = _PROVENANCE_COLUMNS + tuple(
+    (name, "TEXT")
+    for name in (
+        "speaker",
+        "record_type",
+        "valid_from",
+        "valid_until",
+        "contradicts_id",
+        "lifespan_stage",
+        "crisis",
+        "virtue",
+        "relations",
+        "relation_circles",
+        "modality",
+    )
+)
+
+# Value used for each column an old `memories` table does not have.
+_MEMORY_COPY_DEFAULTS = {
+    "content": "''",
+    "raw_content": "''",
+    "wing": "'personal'",
+    "room": "NULL",
+    "embedding": "NULL",
+    "embedding_model": "NULL",
+    "embedding_dim": "NULL",
+    "importance_score": "0.5",
+    "emotional_weight": "0.0",
+    "valence": "0.0",
+    "certainty": "1.0",
+    "source": "'user'",
+    "recall_count": "0",
+    "last_recalled_at": "CURRENT_TIMESTAMP",
+    "created_at": "CURRENT_TIMESTAMP",
+    "metadata": "'{}'",
+    "speaker": "NULL",
+    "record_type": "'episode'",
+    "valid_from": "NULL",
+    "valid_until": "NULL",
+    "contradicts_id": "NULL",
+    "lifespan_stage": "NULL",
+    "crisis": "NULL",
+    "virtue": "NULL",
+    "relations": "NULL",
+    "relation_circles": "NULL",
+    "modality": "NULL",
+}
+
 
 def _convert_timestamp(raw: bytes):
     """TIMESTAMP column converter (registered below, used via PARSE_DECLTYPES).
@@ -61,8 +116,33 @@ class SQLiteConnection:
         self._create_schema()
 
     def _create_schema(self):
-        cursor = self.conn.cursor()
+        """Create every table and bring an older database up to date.
 
+        The order matters: the column migrations and the `memories.id` rebuild
+        need the tables to exist first.
+        """
+        cursor = self.conn.cursor()
+        self._create_conversation_tables(cursor)
+        self._create_memory_tables(cursor)
+        self._create_lexicon_tables(cursor)
+        self._create_trace_tables(cursor)
+        self._migrate_memory_tables(cursor)
+        self._migrate_memories_id_to_text(cursor)
+        self.conn.commit()
+
+    @staticmethod
+    def _add_missing_columns(cursor, table, columns):
+        """Add each (name, sql_type) column that `table` does not have yet.
+
+        `table` and `columns` come only from literals in this module.
+        """
+        cursor.execute(f"PRAGMA table_info({table})")
+        existing = {row[1] for row in cursor.fetchall()}
+        for col, sql_type in columns:
+            if col not in existing:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col} {sql_type}")
+
+    def _create_conversation_tables(self, cursor):
         # Sessions Table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -77,13 +157,7 @@ class SQLiteConnection:
         """)
 
         # Schema migration for existing databases
-        cursor.execute("PRAGMA table_info(sessions)")
-        existing_cols = {row[1] for row in cursor.fetchall()}
-        for col in ["trust_benevolence", "trust_competence", "trust_integrity"]:
-            if col not in existing_cols:
-                cursor.execute(
-                    f"ALTER TABLE sessions ADD COLUMN {col} REAL DEFAULT 0.5"
-                )
+        self._add_missing_columns(cursor, "sessions", _SESSION_TRUST_COLUMNS)
 
         # Messages Table (Consolidated column handles ACT-R processing)
         cursor.execute("""
@@ -109,6 +183,7 @@ class SQLiteConnection:
             )
         """)
 
+    def _create_memory_tables(self, cursor):
         # Memories Table (pgvector fallback storage in SQLite)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS memories (
@@ -181,6 +256,7 @@ class SQLiteConnection:
             )
         """)
 
+    def _create_lexicon_tables(self, cursor):
         # Mental lexicon: learned vocabulary (pgvector fallback storage in SQLite).
         # embedding is nullable TEXT, reserved for a future semantic-neighbor pass.
         cursor.execute("""
@@ -196,14 +272,7 @@ class SQLiteConnection:
                 last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
-        cursor.execute("PRAGMA table_info(vocabulary)")
-        vocabulary_columns = {row[1] for row in cursor.fetchall()}
-        for col, sql_type in (
-            ("embedding_model", "TEXT"),
-            ("embedding_dim", "INTEGER"),
-        ):
-            if col not in vocabulary_columns:
-                cursor.execute(f"ALTER TABLE vocabulary ADD COLUMN {col} {sql_type}")
+        self._add_missing_columns(cursor, "vocabulary", _PROVENANCE_COLUMNS)
 
         # Learned word associations (distributional co-occurrence). Canonical
         # ordering term_a < term_b; weight reinforced on each co-occurrence.
@@ -223,6 +292,8 @@ class SQLiteConnection:
             "CREATE INDEX IF NOT EXISTS lexical_assoc_b_idx ON lexical_associations(term_b)"
         )
 
+    def _create_trace_tables(self, cursor):
+        """Screen traces and the agent's own unanswered self-knowledge terms."""
         # Screen-sourced salient visual episodes (P3-1). Privacy-sensitive --
         # a screen can show anything open on the machine -- so these are
         # pruned on a hard TTL rather than the ACT-R fade `memories` rows
@@ -258,164 +329,90 @@ class SQLiteConnection:
             "CREATE INDEX IF NOT EXISTS self_gap_hits_idx ON self_knowledge_gaps(times_hit DESC)"
         )
 
+    def _migrate_memory_tables(self, cursor):
         # Migration for existing memories table to add developmental stage columns
-        cursor.execute("PRAGMA table_info(memories)")
-        existing_mem_cols = {row[1] for row in cursor.fetchall()}
-        for col, sql_type in (
-            ("embedding_model", "TEXT"),
-            ("embedding_dim", "INTEGER"),
-        ):
-            if col not in existing_mem_cols:
-                cursor.execute(f"ALTER TABLE memories ADD COLUMN {col} {sql_type}")
-        for col in [
-            "speaker",
-            "record_type",
-            "valid_from",
-            "valid_until",
-            "contradicts_id",
-            "lifespan_stage",
-            "crisis",
-            "virtue",
-            "relations",
-            "relation_circles",
-            "modality",
-        ]:
-            if col not in existing_mem_cols:
-                cursor.execute(f"ALTER TABLE memories ADD COLUMN {col} TEXT")
+        self._add_missing_columns(cursor, "memories", _MEMORY_MIGRATION_COLUMNS)
         cursor.execute(
             "UPDATE memories SET record_type = 'episode' WHERE record_type IS NULL"
         )
 
         # Migration for existing archived_memories table to add developmental stage columns
-        cursor.execute("PRAGMA table_info(archived_memories)")
-        existing_arch_cols = {row[1] for row in cursor.fetchall()}
-        for col, sql_type in (
-            ("embedding_model", "TEXT"),
-            ("embedding_dim", "INTEGER"),
-        ):
-            if col not in existing_arch_cols:
-                cursor.execute(
-                    f"ALTER TABLE archived_memories ADD COLUMN {col} {sql_type}"
-                )
-        for col in [
-            "speaker",
-            "record_type",
-            "valid_from",
-            "valid_until",
-            "contradicts_id",
-            "lifespan_stage",
-            "crisis",
-            "virtue",
-            "relations",
-            "relation_circles",
-            "modality",
-        ]:
-            if col not in existing_arch_cols:
-                cursor.execute(f"ALTER TABLE archived_memories ADD COLUMN {col} TEXT")
+        self._add_missing_columns(
+            cursor, "archived_memories", _MEMORY_MIGRATION_COLUMNS
+        )
         cursor.execute(
             "UPDATE archived_memories SET record_type = 'episode' "
             "WHERE record_type IS NULL"
         )
 
+    def _migrate_memories_id_to_text(self, cursor):
         # Migration for memories.id column type: ensure it's TEXT for UUID compatibility
         cursor.execute("PRAGMA table_info(memories)")
         id_col_info = [row for row in cursor.fetchall() if row[1] == "id"]
-        if id_col_info and id_col_info[0][2].upper() != "TEXT":
-            logger.info(
-                f"Migrating memories.id from {id_col_info[0][2]} to TEXT for UUID compatibility"
+        if not id_col_info or id_col_info[0][2].upper() == "TEXT":
+            return
+        logger.info(
+            f"Migrating memories.id from {id_col_info[0][2]} to TEXT for UUID compatibility"
+        )
+        # Create temp table with correct schema
+        cursor.execute("""
+            CREATE TABLE memories_new (
+                id TEXT PRIMARY KEY,
+                content TEXT,
+                raw_content TEXT,
+                wing TEXT DEFAULT 'personal',
+                room TEXT,
+                embedding TEXT,
+                embedding_model TEXT,
+                embedding_dim INTEGER,
+                importance_score REAL DEFAULT 0.5,
+                emotional_weight REAL DEFAULT 0.0,
+                valence REAL DEFAULT 0.0,
+                certainty REAL DEFAULT 1.0,
+                source TEXT DEFAULT 'user',
+                recall_count INTEGER DEFAULT 0,
+                last_recalled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                metadata TEXT DEFAULT '{}',
+                speaker TEXT,
+                record_type TEXT NOT NULL DEFAULT 'episode',
+                valid_from TEXT,
+                valid_until TEXT,
+                contradicts_id TEXT,
+                lifespan_stage TEXT,
+                crisis TEXT,
+                virtue TEXT,
+                relations TEXT,
+                relation_circles TEXT,
+                modality TEXT
             )
-            # Create temp table with correct schema
-            cursor.execute("""
-                CREATE TABLE memories_new (
-                    id TEXT PRIMARY KEY,
-                    content TEXT,
-                    raw_content TEXT,
-                    wing TEXT DEFAULT 'personal',
-                    room TEXT,
-                    embedding TEXT,
-                    embedding_model TEXT,
-                    embedding_dim INTEGER,
-                    importance_score REAL DEFAULT 0.5,
-                    emotional_weight REAL DEFAULT 0.0,
-                    valence REAL DEFAULT 0.0,
-                    certainty REAL DEFAULT 1.0,
-                    source TEXT DEFAULT 'user',
-                    recall_count INTEGER DEFAULT 0,
-                    last_recalled_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    metadata TEXT DEFAULT '{}',
-                    speaker TEXT,
-                    record_type TEXT NOT NULL DEFAULT 'episode',
-                    valid_from TEXT,
-                    valid_until TEXT,
-                    contradicts_id TEXT,
-                    lifespan_stage TEXT,
-                    crisis TEXT,
-                    virtue TEXT,
-                    relations TEXT,
-                    relation_circles TEXT,
-                    modality TEXT
-                )
-            """)
-            # Copy data, converting id to TEXT
-            # Detect which columns exist in the source memories table
-            cursor.execute("PRAGMA table_info(memories)")
-            source_cols = {row[1] for row in cursor.fetchall()}
+        """)
+        # Copy data, converting id to TEXT
+        # Detect which columns exist in the source memories table
+        cursor.execute("PRAGMA table_info(memories)")
+        source_cols = {row[1] for row in cursor.fetchall()}
 
-            # Define expected columns with their default values for missing columns
-            column_defaults = {
-                "content": "''",
-                "raw_content": "''",
-                "wing": "'personal'",
-                "room": "NULL",
-                "embedding": "NULL",
-                "embedding_model": "NULL",
-                "embedding_dim": "NULL",
-                "importance_score": "0.5",
-                "emotional_weight": "0.0",
-                "valence": "0.0",
-                "certainty": "1.0",
-                "source": "'user'",
-                "recall_count": "0",
-                "last_recalled_at": "CURRENT_TIMESTAMP",
-                "created_at": "CURRENT_TIMESTAMP",
-                "metadata": "'{}'",
-                "speaker": "NULL",
-                "record_type": "'episode'",
-                "valid_from": "NULL",
-                "valid_until": "NULL",
-                "contradicts_id": "NULL",
-                "lifespan_stage": "NULL",
-                "crisis": "NULL",
-                "virtue": "NULL",
-                "relations": "NULL",
-                "relation_circles": "NULL",
-                "modality": "NULL",
-            }
+        # Build SELECT projection: use actual column if exists, otherwise use default
+        select_parts = ["CAST(id AS TEXT)"]
+        for col, default in _MEMORY_COPY_DEFAULTS.items():
+            if col in source_cols:
+                select_parts.append(col)
+            else:
+                select_parts.append(f"{default} AS {col}")
 
-            # Build SELECT projection: use actual column if exists, otherwise use default
-            select_parts = ["CAST(id AS TEXT)"]
-            for col, default in column_defaults.items():
-                if col in source_cols:
-                    select_parts.append(col)
-                else:
-                    select_parts.append(f"{default} AS {col}")
-
-            select_clause = ", ".join(select_parts)
-            cursor.execute(
-                """
-                INSERT INTO memories_new
-                SELECT """
-                f"{select_clause}"  # nosec B608 - select_clause is built from the hardcoded column_defaults dict above
-                """
-                FROM memories
+        select_clause = ", ".join(select_parts)
+        cursor.execute(
             """
-            )
-            # Drop old table and rename new one
-            cursor.execute("DROP TABLE memories")
-            cursor.execute("ALTER TABLE memories_new RENAME TO memories")
-
-        self.conn.commit()
+            INSERT INTO memories_new
+            SELECT """
+            f"{select_clause}"  # nosec B608 - select_clause is built from the hardcoded _MEMORY_COPY_DEFAULTS dict
+            """
+            FROM memories
+        """
+        )
+        # Drop old table and rename new one
+        cursor.execute("DROP TABLE memories")
+        cursor.execute("ALTER TABLE memories_new RENAME TO memories")
 
     def _translate_query(self, query: str):
         # 1. Translate PostgreSQL $1, $2 placeholders to SQLite ?

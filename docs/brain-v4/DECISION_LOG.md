@@ -552,3 +552,14 @@ original roadmap. He said no third-party API key is needed for now. This is not
 a decision to remove the existing optional provider or to enable it. Existing
 home-GPU and model-run gates remain in force. The reconciliation records its
 scope and outstanding issues in `docs/engineering/PALABS_RESUME_CHECKPOINT.md`.
+
+---
+
+## D-074: The V6 timing tests allow 5 s on CI
+**Status:** DECIDED by Claude while fixing CI (2026-12-01), open to override by Aniket · **Blocking:** no
+
+The V6 tests timed single calls against 1 s. On shared CI runners 7 timing tests failed on the `5db22edc` run, 3 on `0585018d` and 1 on `1d5004aa`, with times from 1.0 s to 2.14 s and different cases each time. On the development Mac, lightly loaded, the slowest single input measured about 0.66 s without coverage and 0.76 s with it, so coverage tracing is not the main cause. A critic running beside the full suite saw the same tests take up to about 3.1 s on both the old and new code, so the 1 s limit also fails on a busy Mac.
+
+Taken: 1 s stays the limit outside CI, 5 s applies when `CI` is `1`, `true` or `yes`. The preregistration is unchanged. What this gives up: CI no longer fails for a slowdown that stays under 5 s. The critic removed the hit cap and saw calls go from about 0.7 s to 2.8 s, which only a local run would catch by time. An injected quadratic regex took 24.8 s and failed the 5 s guard.
+
+Alternatives: (a) 1 s everywhere and accept a red `main` at random; (b) skip the timing tests on CI, which loses the blowup guard; (c) scale the limit from a calibration measurement on each runner, which is more code and is itself timing-sensitive.

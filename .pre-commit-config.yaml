@@ -32,3 +32,17 @@ repos:
         # verbatim, typos included, on purpose; research/ holds unedited
         # reports and prompts from Codex and the critics.
         exclude: (?x)^(.*package-lock\.json|.*pnpm-lock\.yaml|.*yarn\.lock|.*schema\.prisma|\.agents/.*|.*test_identity\.py|.*test_performance\.py|backend/app/state/memory_store\.py|docs/brain-research-v3/research/neuro/.*\.md|docs/brain-v4/(00-origin|07-partner-architecture)\.md|docs/brain-v4/research/.*)$
+
+  # Mirrors CI's blocking D/E/F complexity gate (code-quality job). radon exits
+  # 0 even when it finds something, so the hook fails on any output. Keep the
+  # version in step with backend/requirements-dev.txt.
+  # It scans tracked files only, so untracked scratch files cannot fail it.
+  - repo: local
+    hooks:
+      - id: radon-complexity
+        name: radon (no D/E/F functions in backend/app)
+        entry: bash -c 'set -o pipefail; out=$(git ls-files -z -- "backend/app/*.py" | xargs -0 radon cc --min D -s) || exit 1; if [ -n "$out" ]; then echo "$out"; exit 1; fi'
+        language: python
+        additional_dependencies: ["radon==6.0.1"]
+        files: ^backend/app/.*\.py$
+        pass_filenames: false

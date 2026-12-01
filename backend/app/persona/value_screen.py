@@ -1743,14 +1743,18 @@ def _squash_hits(s: str) -> tuple[list[tuple[int, str]], bool]:
     return [(offsets[i], stem) for i, stem in found], False
 
 
-def _scan(s: str, allow_squash: bool) -> tuple[set[str], list[str], bool]:
-    """Scan one normalized view. Returns (categories, forms, overflow)."""
+def _raw_hit(s: str) -> tuple[str, str] | None:
+    """(category, form) for the first category whose raw pattern matches."""
     for comp in _COMPILED:
         if comp.raw is not None:
             m = comp.raw.search(s)
             if m is not None:
-                return {comp.name}, [m.group(0)[:_MAX_FORM_CHARS]], False
+                return comp.name, m.group(0)[:_MAX_FORM_CHARS]
+    return None
 
+
+def _collect_hits(s: str) -> list[tuple[int, int, str]] | None:
+    """Every (start, end, category) candidate, or None past `_MAX_HITS`."""
     hits: list[tuple[int, int, str]] = []
     for comp in _COMPILED:
         if comp.plain is None:
@@ -1758,21 +1762,21 @@ def _scan(s: str, allow_squash: bool) -> tuple[set[str], list[str], bool]:
         for m in comp.plain.finditer(s):
             hits.append((m.start(), m.end(), comp.name))
             if len(hits) > _MAX_HITS:
-                return {"overflow"}, [], True
+                return None
     for m in _EMBED_RE.finditer(s):
         if m.group(1) not in _NOT_STRAYS:
             hits.append((m.start(), m.end(), "obfuscation"))
             if len(hits) > _MAX_HITS:
-                return {"overflow"}, [], True
-    squash: list[tuple[int, str]] = []
-    if allow_squash:
-        squash, over = _squash_hits(s)
-        if over:
-            return {"overflow"}, [], True
-    if not hits and not squash:
-        return set(), [], False
+                return None
+    return hits
 
-    hits.sort()
+
+def _first_affirmed(
+    s: str, hits: list[tuple[int, int, str]], squash: list[tuple[int, str]]
+) -> tuple[set[str], list[str], bool]:
+    """The first candidate that is neither negated nor rejected: ordinary hits
+    in text order, then squashed ones."""
+    hits = sorted(hits)
     cstarts, cends, cont = _build_clauses(s, hits)
     cont_starts = [c[0] for c in cont]
     hedge_cache: dict[int, bool] = {}
@@ -1797,6 +1801,23 @@ def _scan(s: str, allow_squash: bool) -> tuple[set[str], list[str], bool]:
             continue
         return {"obfuscation"}, [stem], False
     return set(), [], False
+
+
+def _scan(s: str, allow_squash: bool) -> tuple[set[str], list[str], bool]:
+    """Scan one normalized view. Returns (categories, forms, overflow)."""
+    raw = _raw_hit(s)
+    if raw is not None:
+        return {raw[0]}, [raw[1]], False
+
+    hits = _collect_hits(s)
+    if hits is None:
+        return {"overflow"}, [], True
+    squash, over = _squash_hits(s) if allow_squash else ([], False)
+    if over:
+        return {"overflow"}, [], True
+    if not hits and not squash:
+        return set(), [], False
+    return _first_affirmed(s, hits, squash)
 
 
 # Tokens that mix a letter and the digit 1 ("l1es"): the only place a second

@@ -3,6 +3,8 @@ import sqlite3
 import time
 from unittest.mock import MagicMock
 
+import pytest
+
 from app.state.memory_store import MemoryStore
 from app.state.sqlite_fallback import SQLiteConnection, SQLitePool
 
@@ -158,3 +160,162 @@ def test_sqlite_candidate_fetch_does_not_scan_the_whole_table():
     assert len(raw_candidates) == 3
     returned_ids = {c["id"] for c in raw_candidates}
     assert returned_ids == {"m0", "m1", "m2"}
+
+
+# A non-default value in every column except `id`, so an overwritten or
+# defaulted value cannot pass for a preserved one.
+_FILLED_ROW = {
+    "content": "kept",
+    "raw_content": "kept raw",
+    "wing": "work",
+    "room": "desk",
+    "embedding": "[0.1, 0.2]",
+    "embedding_model": "some-model",
+    "embedding_dim": 2,
+    "importance_score": 0.91,
+    "emotional_weight": 0.37,
+    "valence": -0.62,
+    "certainty": 0.13,
+    "source": "agent",
+    "recall_count": 12,
+    "last_recalled_at": "2020-02-03 04:05:06",
+    "created_at": "2019-01-02 03:04:05",
+    "metadata": '{"k": 1}',
+    "speaker": "bo",
+    "record_type": "belief",
+    "valid_from": "2020-01-01",
+    "valid_until": "2021-01-01",
+    "contradicts_id": "3",
+    "lifespan_stage": "stage",
+    "crisis": "crisis",
+    "virtue": "virtue",
+    "relations": "relations",
+    "relation_circles": "circles",
+    "modality": "text",
+}
+
+# Every column `memories` and `archived_memories` must have after an upgrade.
+# Spelled out here, not read from the module, so a dropped column fails.
+_MEMORY_COLUMNS = {"id", *_FILLED_ROW}
+
+# Startup adds these to an old `archived_memories` table. It does not recreate
+# base columns such as `raw_content` on that table.
+_ARCHIVE_ADDED_COLUMNS = {
+    "embedding_model",
+    "embedding_dim",
+    "speaker",
+    "record_type",
+    "valid_from",
+    "valid_until",
+    "contradicts_id",
+    "lifespan_stage",
+    "crisis",
+    "virtue",
+    "relations",
+    "relation_circles",
+    "modality",
+}
+
+# What a row gets when the old table had only `id`, `content` and `wing`.
+# The two timestamps default to the upgrade time and are checked separately.
+_DEFAULTED_ROW = dict.fromkeys(_FILLED_ROW) | {
+    "content": "bare",
+    "raw_content": "",
+    "wing": "work",
+    "importance_score": 0.5,
+    "emotional_weight": 0.0,
+    "valence": 0.0,
+    "certainty": 1.0,
+    "source": "user",
+    "recall_count": 0,
+    "metadata": "{}",
+    "record_type": "episode",
+}
+
+
+@pytest.mark.parametrize(
+    ("old_values", "expected"),
+    [
+        (_FILLED_ROW, _FILLED_ROW),
+        ({"content": "bare", "wing": "work"}, _DEFAULTED_ROW),
+    ],
+    ids=["every-column-filled", "oldest-layout"],
+)
+def test_old_database_is_upgraded_in_place_and_keeps_its_rows(
+    tmp_path, old_values, expected
+):
+    """Startup must bring an old file up to date without losing data.
+
+    Covers the one destructive step: a `memories` table with an INTEGER id is
+    copied into a TEXT-id table and the original is dropped. Columns the old
+    table had must survive; missing ones get their defaults. The result is
+    read through a separate plain connection, so an upgrade that never reached
+    disk fails. `wing` is in both layouts because startup indexes it before
+    any migration runs.
+    """
+    db_path = str(tmp_path / "old.db")
+    declared = ", ".join(["id INTEGER PRIMARY KEY", *old_values])
+    placeholders = ", ".join("?" * (len(old_values) + 1))
+    old = sqlite3.connect(db_path)
+    old.executescript(
+        f"""
+        CREATE TABLE memories ({declared});
+        CREATE TABLE sessions (id TEXT PRIMARY KEY, trust_competence REAL);
+        INSERT INTO sessions VALUES ('s1', 0.9);
+        CREATE TABLE archived_memories (id TEXT PRIMARY KEY, content TEXT);
+        INSERT INTO archived_memories VALUES ('a1', 'archived');
+        CREATE TABLE vocabulary (term TEXT PRIMARY KEY, times_seen INTEGER);
+        INSERT INTO vocabulary VALUES ('tea', 3);
+        """
+    )
+    old.execute(
+        f"INSERT INTO memories VALUES ({placeholders})", (7, *old_values.values())
+    )
+    old.commit()
+    old.close()
+
+    def check_file():
+        conn = sqlite3.connect(db_path)
+        conn.row_factory = sqlite3.Row
+
+        def columns(table):
+            return {r[1]: r[2] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+        def only_row(table):
+            rows = conn.execute(f"SELECT * FROM {table}").fetchall()
+            assert len(rows) == 1
+            return dict(rows[0])
+
+        try:
+            assert columns("memories")["id"] == "TEXT"
+            assert set(columns("memories")) == _MEMORY_COLUMNS
+            assert set(columns("archived_memories")) == (
+                {"id", "content"} | _ARCHIVE_ADDED_COLUMNS
+            )
+            assert not columns("memories_new")
+
+            memory = only_row("memories")
+            assert memory.pop("id") == "7"
+            for stamp in ("last_recalled_at", "created_at"):
+                if expected[stamp] is None:
+                    assert memory.pop(stamp)
+                else:
+                    assert memory.pop(stamp) == expected[stamp]
+            assert memory == {k: expected[k] for k in memory}
+
+            session = only_row("sessions")
+            assert session["trust_benevolence"] == 0.5
+            assert session["trust_competence"] == 0.9
+            assert session["trust_integrity"] == 0.5
+            archived = only_row("archived_memories")
+            assert (archived["id"], archived["content"]) == ("a1", "archived")
+            assert archived["record_type"] == "episode"
+            assert {"embedding_model", "embedding_dim"} <= set(columns("vocabulary"))
+            assert only_row("vocabulary")["times_seen"] == 3
+        finally:
+            conn.close()
+
+    # Twice: the second start runs against the already upgraded file.
+    for _ in range(2):
+        SQLiteConnection(db_path).conn.close()
+        check_file()
