@@ -489,7 +489,10 @@ def test_calls_spent_on_repeated_and_killed_runs_are_still_counted(tmp_path):
     old = tmp_path / "_archive" / "current"
     design.atomic_write_json(
         old / "seed1000_rep0.1.json",
-        {"status": "aborted", "calls": [call(1, True), call(2, False)]},
+        {
+            "status": "aborted",
+            "calls": [call(1, True), call(2, False) | {"cli_notices": ["403"]}],
+        },
     )
     design.atomic_write_json(
         old / "seed1001_rep0.1.json",
@@ -504,6 +507,7 @@ def test_calls_spent_on_repeated_and_killed_runs_are_still_counted(tmp_path):
         "attempts": 10,
         "retries": 1,
         "failed_attempts": 1,
+        "attempts_with_cli_notices": 1,
     }
     assert (arm["attempts"], arm["retries"]) == (1, 0)
 

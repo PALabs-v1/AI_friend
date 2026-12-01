@@ -106,7 +106,12 @@ def tool_free_catalog(listing: str, model: str) -> dict[str, Any]:
 
 
 def read_events(output: str) -> dict[str, Any]:
-    """The reply, usage and anything wrong, from `codex exec --json` output."""
+    """The reply, usage and anything wrong, from `codex exec --json` output.
+
+    A bare `error` event is only a notice: Codex sends one for each lost
+    connection ("Reconnecting... 5/5"), then often finishes the turn over
+    HTTPS. A call failed if the turn failed or never completed.
+    """
     found: dict[str, Any] = {
         "text": "",
         "completed": False,
@@ -114,6 +119,7 @@ def read_events(output: str) -> dict[str, Any]:
         "foreign_items": [],
         "usage": None,
         "warnings": [],
+        "notices": [],
     }
     for line in output.splitlines():
         try:
@@ -131,8 +137,10 @@ def read_events(output: str) -> dict[str, Any]:
             found["warnings"].append(str(item.get("message", ""))[:300])
         elif kind == "turn.completed":
             found["completed"], found["usage"] = True, event.get("usage")
-        elif kind in ("turn.failed", "error"):
+        elif kind == "turn.failed":
             found["failed"] = json.dumps(event)[:600]
+        elif kind == "error":
+            found["notices"].append(str(event.get("message", ""))[:300])
     return found
 
 
@@ -160,6 +168,9 @@ class CodexClient:
         # Set when a call showed this client is not isolated. The run must stop.
         self.breach: str | None = None
         self.last_usage: dict[str, Any] | None = None
+        # What Codex reported besides the reply, such as a lost connection.
+        # Set just before `_reply` returns, so it belongs to that call.
+        self.last_notices: list[str] = []
 
     def _environment(self) -> dict[str, str]:
         return dict(os.environ) if self._env is None else self._env
@@ -243,12 +254,14 @@ class CodexClient:
                 process.communicate(prompt.encode()), timeout=self.timeout
             )
         except (TimeoutError, OSError, subprocess.SubprocessError, CodexRefused):
+            self.last_usage, self.last_notices = None, []
             return None
         finally:
             if process is not None and process.returncode is None:
                 process.kill()
                 await process.wait()
         events = read_events(stdout.decode(errors="replace"))
+        self.last_notices = (events["notices"] + events["warnings"])[:8]
         if events["foreign_items"]:
             self.breach = f"a Codex reply used tools: {events['foreign_items']}"
             return None

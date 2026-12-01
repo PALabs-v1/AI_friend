@@ -716,3 +716,10 @@ After the match check printed FAIL, Aniket was asked which model the baseline sh
 Aniket chose `gpt-6-luna` through Codex against Claude's recommendation of Opus, having been shown both failed match checks and that Luna agreed with itself less than Opus did (gap 0.0224 against 0.0073). Their stated reason is the larger remaining Codex limit; it was not measured here. This replaces D-081 for slice 4 and gives the go-ahead that D-075 and D-084 step 5 required, for the baseline (`current` and `shuffled`) on home-gpu at concurrency 4 (D-054). It does not approve the winner comparison, which must later use the same model, code and CLI version.
 
 Every write-up of this data set says that the results are `gpt-6-luna` results and that the model failed the Opus match check twice.
+
+---
+
+## D-091: Stop the first full attempt, fix the failure count, start again
+**Status:** RESOLVED (2026-12-01, Aniket: "Stop, fix, restart") · **Blocking:** no
+
+The full run of D-090 was counting Codex calls as failed when Codex had lost its connection and then finished the turn. Aniket chose to stop it, fix the harness with a test, record each lost connection, and start again from turn 1 in a new folder with 4 runs at once. The stopped attempt is kept and reported and is not part of the data set: 505 attempts, 60 counted failed, 104 turns started, no run finished, no per-turn mood change written. Model, design and pass rule are unchanged. Details in `results/slice-04/baseline/HARNESS.md`.

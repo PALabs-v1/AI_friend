@@ -240,6 +240,9 @@ class GuardedClient:
             usage = getattr(self.inner, "last_usage", None)
             if usage and not failed:
                 record["usage"] = usage
+            notices = getattr(self.inner, "last_notices", None)
+            if notices:
+                record["cli_notices"] = list(notices)
             output = capture.text() if failed else ""
             capture.close()
             limit = (failed and LIMIT_RE.search(f"{output}\n{text}")) or (

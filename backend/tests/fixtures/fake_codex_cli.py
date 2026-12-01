@@ -1,12 +1,15 @@
 """A stand-in for the `codex` CLI, used by the slice 4 harness tests. It makes
 no network call. Rules come from the same control file as `fake_claude_cli.py`;
-modes are fail | limit | quota | garbage | tool. Every `exec` call but the
-probe is appended to `<control>.log` with its arguments.
+modes are fail | limit | quota | garbage | tool | reconnect | dropped | hang.
+Every `exec` call but the probe is appended to `<control>.log` with its
+arguments and process id. `reconnect_probe` in the control file makes the probe
+reconnect too.
 """
 
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -15,10 +18,19 @@ import fake_claude_cli as shared
 PROBE = "Reply with the single word ok."
 LIMIT = "You've reached your usage limit. Increase your limits to continue using codex."
 QUOTA = "Quota exceeded. Check your plan and billing details."
+# As seen from Codex 0.167.1 on 2026-12-01 (ids removed).
+RECONNECTING = "Reconnecting... 5/5 (unexpected status 403 Forbidden: Unknown error)"
+FALLBACK = "Falling back from WebSockets to HTTPS transport."
 
 
 def emit(event: dict) -> None:
     print(json.dumps(event), flush=True)
+
+
+def emit_reconnect() -> None:
+    emit({"type": "error", "message": RECONNECTING})
+    item = {"id": "w", "type": "error", "message": FALLBACK}
+    emit({"type": "item.completed", "item": item})
 
 
 def settings(args: list[str]) -> dict[str, str]:
@@ -48,7 +60,7 @@ def main() -> int:
         if config.get("probe_fails"):
             emit({"type": "turn.failed", "error": {"message": LIMIT}})
             return 1
-        reply, mode = "ok", None
+        reply, mode = "ok", "reconnect" if config.get("reconnect_probe") else None
     else:
         kind = (
             "appraisal"
@@ -69,6 +81,7 @@ def main() -> int:
         catalog = json.loads(Path(json.loads(given["model_catalog_json"])).read_text())
         with open(f"{control}.log", "a") as log:
             entry = {"kind": kind, "mode": mode, "args": args, "catalog": catalog}
+            entry["pid"] = os.getpid()
             if instructions:
                 entry["system"] = Path(json.loads(instructions)).read_text()
             log.write(json.dumps(entry) + "\n")
@@ -86,6 +99,12 @@ def main() -> int:
     if mode == "tool":
         item = {"id": "c", "type": "command_execution", "command": "ls"}
         emit({"type": "item.started", "item": item})
+    if mode == "hang":
+        time.sleep(120)
+    if mode in ("reconnect", "dropped"):
+        emit_reconnect()
+    if mode == "dropped":  # exit code 0, but the turn never finished
+        return 0
     if mode == "garbage":
         reply = shared.GARBAGE
     emit(

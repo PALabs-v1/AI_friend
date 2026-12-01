@@ -189,7 +189,7 @@ def codex_probe(executable: str, env: dict[str, str]) -> dict[str, Any]:
         "cli_version": setup["cli_version"],
         "model_requested": model,
         "models_reported": [],
-        "warnings": events["warnings"],
+        "warnings": events["notices"] + events["warnings"],
     }
 
 
@@ -404,6 +404,8 @@ class Job:
                 start_new_session=True,
             )
             self.running[job] = process
+            if self.stopped:  # the stop came while this run was starting
+                self.kill(process)
             try:
                 code = await process.wait()
             finally:
@@ -468,10 +470,20 @@ class Job:
                 await self.run_job(queue.pop(0))
 
         beat = asyncio.create_task(self.heartbeat())
+        # Each run has its own process group, so only this job can end them. A
+        # handler is needed even for SIGINT: a `nohup ... &` job ignores it.
+        loop = asyncio.get_running_loop()
+        signals = (signal.SIGINT, signal.SIGTERM)
+        for number in signals:
+            loop.add_signal_handler(
+                number, self.stop, f"the job received {number.name}"
+            )
         try:
             await asyncio.gather(*(worker() for _ in range(self.args.concurrency)))
         finally:
             beat.cancel()
+            for number in signals:
+                loop.remove_signal_handler(number)
             for process in list(self.running.values()):
                 self.kill(process)
         self.log.write(

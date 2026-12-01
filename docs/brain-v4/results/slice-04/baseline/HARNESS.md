@@ -62,6 +62,7 @@ The job stops, and kills the runs in progress, when:
 - a call's output matches a usage-limit message (D-054). A successful reply of 300 characters or fewer that opens with that wording counts too, so a model reply such as "You've hit your limit" would stop the job by mistake; the run file's `stop_detail` shows the text;
 - 3 calls in a row in one run fail all 3 attempts (a backstop for a limit message the pattern does not know);
 - any run crashes, because a harness or code fault would repeat in every run;
+- the job gets `SIGINT` or `SIGTERM` (`kill <job pid>`). It ends its runs and their calls and writes them as `aborted`. `kill -9` on the job does not: each run has its own process group and goes on calling the model, so end those groups too;
 - more than `--max-invalid-runs` runs (default 2) are invalid since this job started. The count starts at zero again on resume.
 
 To resume, run the same command with the same `--raw`. Finished runs (`ok` or `invalid`) are kept. Aborted, failed, unreadable and missing runs run again, and the old file moves to `_archive/`. `--rerun-invalid` also repeats invalid runs; that is a retry of a whole run, so report it. Each invalid run gets one rerun (D-085): if it is invalid again the job stops, and a further `--rerun-invalid` is refused until the owner decides. A run that is repeated spends its calls again from turn 1.
@@ -77,6 +78,7 @@ The harness refuses to add runs to a folder when the design, code, settings, mod
 - **No network.** The run process refuses every IP connection; only the CLI child talks to the model. Each run file lists what was refused under `blocked_connections`. On this code that is Qdrant at `127.0.0.1:6333`, which the memory store reaches for while it is built. So a run neither reads nor writes a service running on your machine, and behaves the same whether or not one is up. This covers Python sockets, not a native library that opens its own.
 - **One model.** Every call goes to one model through its local CLI, whatever name the pipeline asks for: `claude-opus-5-5` by default, or `gpt-6-luna` with `--provider codex` (D-086). Each `run` command first makes one probe call. For Claude it refuses unless the CLI reports that model. Codex reports no model name, so its probe only shows that the call worked.
 - **Counted retries (D-055).** At most 2, after 2 s and 5 s. Every attempt is recorded. A cancelled call is recorded as cancelled, not failed.
+- **Codex lost connections.** Codex sends an `error` event each time it loses its connection, then often finishes the turn over HTTPS. Such a call counts as a success if the turn completed. What Codex reported is kept on the attempt as `cli_notices`, and `spent_including_archived` counts `attempts_with_cli_notices`. A failed or unfinished turn is still a failure.
 - **Invalid runs (D-055).** A run is `invalid`, and not scored, if on any turn the semantic appraisal never applied a reading. The reason is recorded per turn: it did not run, it was cancelled, the call failed every attempt, or the reply could not be read. The suite's own `system2_completed` flag is kept for reference only.
 - **Scoring.** A repeat is pooled only if all five seeds are `ok`. Left-out repeats, invalid runs, archived runs, retries and failed attempts are listed. `spent_including_archived` also counts runs that were later repeated; use it for the retry count D-055 asks you to report. A run killed before it wrote its calls adds only its last reported attempt count. The pass rule is D-048 and D-050.
 
@@ -202,6 +204,24 @@ The average size of a change was 0.0429 (O1), 0.0416 (O2) and 0.0448 (Luna), so 
 - **Limit:** one pair of runs per model.
 
 **Fault found in the first Luna run, fixed after it** (the second Luna run used the older code on purpose, to repeat the first). Calls that started together each built their own temporary folder, and only the last was removed, so each Codex run left one behind (the tool list and an empty folder). A shared counter could also, in principle, have given two calls with an app system prompt the same instructions file. In these runs such calls came only from the reply-writing role, and the records hold no start times, so an overlap is not ruled out by proof. Folder creation is now locked and each instructions file gets its own name. A refused model no longer leaves a folder either. Both new tests failed before the fix.
+
+## First full attempt on `gpt-6-luna`, stopped 2026-12-01
+
+Started at 14:57 UTC at `cd608e19`, 4 runs at once (D-090). Failed attempts appeared within two minutes: 8 of 109, then 41 of 369 at six minutes. The one-at-a-time runs had none in 667 attempts. Stopped at 15:05 UTC on Aniket's choice (D-091). No run had finished, so no run file and no per-turn mood change was written.
+
+| At the stop | Value |
+|---|---|
+| Turns started | 104 |
+| Call attempts | 505, plus the probe |
+| Attempts the harness counted as failed | 60 |
+
+**Cause, from 12 separate test calls** made through the harness's Codex client, 4 at a time, while the job ran (not part of any data set): 5 took 13 to 15 s against about 5 s for the other 7. In each of the 5, ChatGPT refused Codex's WebSocket connection with `403 Forbidden`, Codex retried five times, fell back to HTTPS and completed the turn with exit code 0. The harness treated the `error` event of a retry as a failed call, so it would throw such a result away and call again. The test did not print those 5 replies, and the stopped runs' own error text was never written, so that their 60 failures were this is an inference. Why ChatGPT answered 403 is not known; running several at once is the main change from the earlier runs.
+
+The earlier Codex comparison runs are not affected: they recorded no failed attempt.
+
+**Second fault found while stopping.** The job ignored `SIGINT`, as a `nohup ... &` job does, and had no handler for any stop signal. Each run leads its own process group, so ending only the job would have left four runs calling the model. It was ended with `kill -9` on the job and then on the four groups; nothing was left running. The job now handles both signals itself.
+
+Both faults have tests that failed before the fix. The data is kept at `/data/slice4/full` on the Linux machine and in the research archive. The new attempt starts from turn 1 in a new folder.
 
 ## Not verified
 

@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import signal
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -177,6 +181,84 @@ async def test_a_failed_codex_call_is_retried_and_counted(fake):
     assert await client.generate("hello") == "okay."
     assert [c["failed"] for c in client.calls] == [True, True, False]
     assert "stream disconnected" in client.calls[0]["diagnostic"]
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_reply_after_a_reconnect_counts_and_the_reconnect_is_recorded(
+    fake, streaming
+):
+    # Codex reports each lost connection as an `error` event, then finishes the
+    # turn over HTTPS. Counting that as a failure threw away real replies.
+    fake.set({"match": "hello", "mode": "reconnect", "times": 1})
+    client = _client(fake)
+    if streaming:
+        reply = "".join([c async for c in client.generate_stream("hello")])
+    else:
+        reply = await client.generate("hello")
+    assert reply == "okay."
+    [call] = client.calls
+    assert call["failed"] is False
+    assert call["usage"] == {"input_tokens": 3, "output_tokens": 2}
+    assert len(call["cli_notices"]) == 2
+    assert "403 Forbidden" in call["cli_notices"][0]
+    assert await client.generate("again") == "okay."
+    assert "cli_notices" not in client.calls[1]  # none carried over
+    await client.inner.close()
+
+
+async def test_a_reconnect_without_a_finished_turn_is_still_a_failure(fake):
+    fake.set({"match": "hello", "mode": "dropped", "times": 1})
+    client = _client(fake)
+    assert await client.generate("hello") == "okay."
+    assert [c["failed"] for c in client.calls] == [True, False]
+    assert "403 Forbidden" in client.calls[0]["diagnostic"]
+    await client.inner.close()
+
+
+def test_a_probe_that_reconnected_still_passes_and_says_so(fake, tmp_path):
+    fake.set(reconnect_probe=True)
+    probe = job.codex_probe(
+        str(fake.executable), design.pinned_env("current", tmp_path / "empty.env")
+    )
+    assert any("403 Forbidden" in w for w in probe["warnings"])
+
+
+@pytest.mark.parametrize("name", ["SIGINT", "SIGTERM"])
+def test_a_signal_stops_a_background_job_and_every_call_it_started(
+    fake, tmp_path, name
+):
+    # A job started with `nohup ... &` ignores SIGINT, and killing it outright
+    # left its run processes calling the model.
+    fake.set({"match": "", "mode": "hang"})
+    raw = tmp_path / "raw"
+    command = [sys.executable, "-m", "evals.brainbench.baseline.slice4_baseline"]
+    command += ["run", "--allow-model-calls", "--allow-dirty", "--provider", "codex"]
+    command += ["--raw", str(raw), "--cli-executable", str(fake.executable)]
+    command += ["--repeats", "1", "--arms", "current", "--seeds", "1000"]
+    command += ["--max-turns", "6"]
+    process = subprocess.Popen(
+        ["/bin/sh", "-c", "trap '' INT; exec \"$@\"", "sh", *command],
+        cwd=BACKEND,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while not fake.calls() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert fake.calls(), "no call started"
+        process.send_signal(getattr(signal, name))
+        assert process.wait(timeout=30) == job.EXIT_STOPPED
+    finally:
+        if process.poll() is None:
+            process.kill()
+    time.sleep(0.5)
+    for call in fake.calls():
+        with pytest.raises(ProcessLookupError):
+            os.kill(call["pid"], 0)
+    record = json.loads((raw / "current" / "seed1000_rep0.json").read_text())
+    assert record["status"] == "aborted"
+    assert name in record["stop_reason"]
 
 
 @pytest.mark.parametrize(

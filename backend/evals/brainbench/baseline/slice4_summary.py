@@ -99,6 +99,7 @@ def _spend(records: list[dict[str, Any]]) -> dict[str, int]:
         "attempts": len(calls) + sum(r.get("attempts_before_stop", 0) for r in records),
         "retries": sum(c["attempt"] > 1 for c in calls),
         "failed_attempts": sum(c["failed"] for c in calls),
+        "attempts_with_cli_notices": sum("cli_notices" in c for c in calls),
     }
 
 
