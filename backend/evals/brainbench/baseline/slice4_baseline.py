@@ -212,6 +212,16 @@ def archive(raw: Path, job: tuple[str, int, int]) -> None:
     os.replace(source, folder / f"{source.stem}.{number}.json")
 
 
+def invalid_before(raw: Path, job: tuple[str, int, int]) -> bool:
+    """True when an earlier, archived attempt at this run was invalid."""
+    arm, seed, repeat = job
+    folder = raw / "_archive" / arm
+    return any(
+        load_record(path)[1] == "invalid"
+        for path in folder.glob(f"seed{seed}_rep{repeat}.*.json")
+    )
+
+
 def plan_jobs(
     raw: Path, jobs: list[tuple[str, int, int]], rerun_invalid: bool
 ) -> list[tuple[str, int, int]]:
@@ -219,6 +229,17 @@ def plan_jobs(
     unreadable or missing one runs again. An invalid one runs again only when
     asked, because repeating it is a retry of the whole run.
     """
+    if rerun_invalid:
+        twice = [
+            j
+            for j in jobs
+            if load_record(run_path(raw, *j))[1] == "invalid" and invalid_before(raw, j)
+        ]
+        if twice:
+            raise Refused(
+                f"these runs were invalid twice: {twice}. D-085 allows one rerun; "
+                "ask the owner."
+            )
     keep = {"ok"} if rerun_invalid else {"ok", "invalid"}
     return [j for j in jobs if load_record(run_path(raw, *j))[1] not in keep]
 
@@ -382,6 +403,12 @@ class Job:
             )
             return
         self.done += 1
+        if state == "invalid" and invalid_before(self.raw, job):
+            self.invalid += 1
+            self.stop(
+                f"run {job} is invalid for the second time; ask the owner (D-085)"
+            )
+            return
         if state == "invalid":
             self.invalid += 1
             if self.invalid > self.args.max_invalid_runs:

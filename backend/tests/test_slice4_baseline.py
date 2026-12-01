@@ -653,6 +653,25 @@ def test_too_many_invalid_runs_stop_the_job(fake, tmp_path):
     assert [r["status"] for r in _records(raw).values()] == ["invalid"]
 
 
+def test_an_invalid_run_is_run_once_more_then_the_job_asks_for_help(
+    fake, tmp_path, capsys
+):
+    """D-085."""
+    fake.set({"match": APPRAISAL, "mode": "garbage"})
+    raw = tmp_path / "raw"
+    args = ("--arms", "current", "--seeds", "1000", "--max-turns", "2")
+    assert _run(fake, raw, *args) == 0  # invalid once: reported, not stopped
+    assert _run(fake, raw, *args, "--rerun-invalid") == 75
+    assert "second time" in capsys.readouterr().out
+    before = len(fake.calls())
+    assert _run(fake, raw, *args, "--rerun-invalid") == 1
+    assert "invalid twice" in capsys.readouterr().err
+    assert len(fake.calls()) == before  # no third attempt
+    assert [p.name for p in (raw / "_archive" / "current").iterdir()] == [
+        "seed1000_rep0.1.json"
+    ]
+
+
 def test_a_failed_probe_starts_nothing(fake, tmp_path, capsys):
     """m2."""
     fake.set(probe_fails=True)

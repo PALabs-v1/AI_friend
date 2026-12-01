@@ -62,7 +62,7 @@ The job stops, and kills the runs in progress, when:
 - any run crashes, because a harness or code fault would repeat in every run;
 - more than `--max-invalid-runs` runs (default 2) are invalid since this job started. The count starts at zero again on resume.
 
-To resume, run the same command with the same `--raw`. Finished runs (`ok` or `invalid`) are kept. Aborted, failed, unreadable and missing runs run again, and the old file moves to `_archive/`. `--rerun-invalid` also repeats invalid runs; that is a retry of a whole run, so report it. A run that is repeated spends its calls again from turn 1.
+To resume, run the same command with the same `--raw`. Finished runs (`ok` or `invalid`) are kept. Aborted, failed, unreadable and missing runs run again, and the old file moves to `_archive/`. `--rerun-invalid` also repeats invalid runs; that is a retry of a whole run, so report it. Each invalid run gets one rerun (D-085): if it is invalid again the job stops, and a further `--rerun-invalid` is refused until the owner decides. A run that is repeated spends its calls again from turn 1.
 
 The harness refuses to add runs to a folder when the design, code, settings, model, CLI version or stand-in embedder differ. It checks each finished run file as well as the manifest, so a copied-in or left-over file is refused on resume and listed as `not_from_this_data_set` by `summarize`. **A CLI update between two resumes therefore blocks the resume.** Turn off CLI auto-update for the length of the data set.
 
