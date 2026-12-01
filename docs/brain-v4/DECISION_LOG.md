@@ -618,3 +618,12 @@ D-054, D-055 and D-077 to D-079 do not settle these. They are built as follows.
 8. The run process refuses all network connections, so no run depends on, or writes to, a service running on the machine.
 
 **Recommendation:** keep all eight. Item 1 is the one that can cost the most: if a real model often returns unreadable appraisals, runs will be invalid and the job will stop after the third. The smoke test shows how often.
+
+---
+
+## D-081: The slice 4 baseline stays on Opus only
+**Status:** RESOLVED (2026-12-01, Aniket: "choose A, keep Opus for the baseline") · **Blocking:** no
+
+Aniket asked whether Codex and Antigravity (`agy`) could also serve the model calls. Both are installed on the Mac; no client for either was found in the backend or scripts. One data set cannot mix models, because a change in the score could then come from the mix. Options: (A) Opus only; (B) replace Opus with one other model; (C) add a complete data set for each extra model. **Chosen: (A).**
+
+The baseline stays on `claude-opus-5-5` through the local Claude Code CLI (D-054), and no Codex or `agy` client is built. A data set on a second model can be proposed later as a new decision. This does not resolve D-080, and it approves no model run (D-075) and no home GPU use (D-036).
