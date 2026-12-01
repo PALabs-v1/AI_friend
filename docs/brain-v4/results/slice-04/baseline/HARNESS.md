@@ -2,7 +2,7 @@
 
 Fixed 2026-12-01 against [`REVIEW.md`](REVIEW.md) and D-077 to D-079. The design and pass rule are in [`prereg/slice-04.md`](../../../prereg/slice-04.md) and [`prereg/slice-04-seeds.md`](../../../prereg/slice-04-seeds.md).
 
-**A real smoke test ran on 2026-12-01** ([results](#real-smoke-test-2026-12-01)). No full set has run with a real model. The full run needs Aniket's go-ahead (D-075).
+**A real smoke test ran on 2026-12-01** ([results](#real-smoke-test-2026-12-01)). The full baseline on `gpt-6-luna` was approved on 2026-12-01 (D-090); no full set has finished with a real model.
 
 ## Before a real run
 
@@ -30,6 +30,8 @@ A smoke data set never produces a verdict. `summarize` marks it `not_a_result_no
 python -m evals.brainbench.baseline.slice4_baseline run --allow-model-calls \
     --concurrency 4 --raw "$HOME/slice4-baseline/raw"
 ```
+
+The chosen model for slice 4 is `gpt-6-luna` (D-090), so add `--provider codex` to both full-set commands. The same data folder cannot mix providers.
 
 **Winner comparison**, later, into the same folder so one manifest guards both sets. It needs the same code and CLI version as the baseline:
 

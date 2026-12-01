@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 full run needs Aniket's choice of model (D-088; gpt-6-luna failed the match check twice) and go-ahead (D-075, D-084 step 5); other work without a model is not blocked
+blocked_on: nothing; the slice 4 baseline on gpt-6-luna is approved (D-090) and runs on home-gpu; the winner comparison needs its own approval
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-01
@@ -124,3 +124,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | Asked to approve the Opus full run, Aniket asked instead to try `gpt-6-luna` through Codex (D-086), with one rerun per invalid run (D-085) and Codex's own default instructions where the app sends none (D-087). Wrote the match rule before any Codex output, added the Codex path, ran a second Opus run (stopped at the first real usage limit, resumed, 2 of 2 ok), checked isolation with 7 real calls, then ran Codex: 2 of 2 ok, 334 attempts, 0 failed. |
 | 2026-12-01 | claude | 04 | Match check: FAIL on both parts. Before it ran, Aniket changed who decides: they read the report and choose (D-088). Fixed a temporary-folder leak the Codex run exposed. No full run is approved. |
 | 2026-12-01 | claude | 04 | Second `gpt-6-luna` run (D-089): 2 of 2 ok, 333 attempts, 0 failed. Luna against itself: gap 0.0224, agreement 78.4% (Opus 0.0073, 85.1%). Match check with the second run: FAIL. Model choice and full run still open. |
+| 2026-12-01 | claude | 04 | Aniket chose `gpt-6-luna` for the slice 4 baseline, against the recommendation of Opus, and approved the full run at 4 runs at once (D-090). Recorded in the seed plan before any full-run call. |

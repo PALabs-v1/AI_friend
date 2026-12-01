@@ -68,3 +68,16 @@ The text above is kept as written. Where this addendum differs, this addendum ap
 | Budget gate | Superseded: the full design is approved. Stop at the first usage-limit message | D-054 |
 
 How to run it: [`results/slice-04/baseline/HARNESS.md`](../results/slice-04/baseline/HARNESS.md).
+
+## Second addendum, 2026-12-01 (before any full-run model call): the model
+
+Authority: D-090. Where this differs from the text above, this applies. Seeds, turns, arms, shuffle rule, repeats, noise band, void condition and pass rule are unchanged.
+
+| Topic | Now |
+|---|---|
+| Model | `gpt-6-luna`, in place of `claude-opus-5-5`, for the baseline and the later winner comparison |
+| Path | The harness's Codex client: Codex CLI 0.167.1, signed in through ChatGPT, no tools. Codex reports no model name, so the run files record the model requested |
+| Calls with no app system prompt | Codex's own default instructions (D-087), reasoning effort `medium` |
+| Where | The Linux machine of D-084, 4 runs at once |
+
+**Seen before this was written:** per-turn mood changes of `current` on the first 37 turns of seeds 1000 and 1001, twice on Opus and twice on `gpt-6-luna`, for the model screen ([`slice-04-codex-match.md`](slice-04-codex-match.md)). Those turns are part of this design; the runs are not part of the data set. The headline measure was not computed on any of them. `gpt-6-luna` failed the screen both times and agreed with itself less than Opus did, so these results are about `gpt-6-luna` only, and its noise band may be wider.

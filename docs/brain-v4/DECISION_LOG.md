@@ -707,3 +707,12 @@ When this was chosen, the Codex run's statuses, call counts and timings had been
 After the match check printed FAIL, Aniket was asked which model the baseline should use and chose to measure first how well `gpt-6-luna` agrees with itself: the same 74 turns once more, about 330 calls. The model choice and the full run stay open. How the repeat will be reported is in the second addendum to `prereg/slice-04-codex-match.md`, written before it ran.
 
 **Done 2026-12-01:** 2 of 2 runs `ok`. Luna against itself: gap 0.0224, agreement 78.4% (Opus against itself: 0.0073, 85.1%). With the second run as candidate the match check printed FAIL again. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-090: The slice 4 baseline runs on `gpt-6-luna`, 4 runs at once
+**Status:** RESOLVED (2026-12-01, Aniket, answering two questions: "gpt-6-luna" and "Start, 4 at once") · **Blocking:** no
+
+Aniket chose `gpt-6-luna` through Codex against Claude's recommendation of Opus, having been shown both failed match checks and that Luna agreed with itself less than Opus did (gap 0.0224 against 0.0073). Their stated reason is the larger remaining Codex limit; it was not measured here. This replaces D-081 for slice 4 and gives the go-ahead that D-075 and D-084 step 5 required, for the baseline (`current` and `shuffled`) on home-gpu at concurrency 4 (D-054). It does not approve the winner comparison, which must later use the same model, code and CLI version.
+
+Every write-up of this data set says that the results are `gpt-6-luna` results and that the model failed the Opus match check twice.
