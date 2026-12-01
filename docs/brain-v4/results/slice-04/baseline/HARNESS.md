@@ -183,7 +183,23 @@ Description added after the verdict was known; it is not part of the rule. The b
 
 The average size of a change was 0.0429 (O1), 0.0416 (O2) and 0.0448 (Luna), so the difference is mostly not one of strength. The gap was above the limit in each seed taken alone (0.027 to 0.035). What is compared is each model inside its own CLI, with that CLI's default instructions on the appraisal (D-087), so the difference cannot be split between model and CLI. `gpt-6-luna` ran once, so its agreement with itself is unknown. Nothing here says which model reads mood better.
 
-**Fault found in this run, fixed after it.** Calls that started together each built their own temporary folder, and only the last was removed, so each Codex run left one behind (the tool list and an empty folder). A shared counter could also, in principle, have given two calls with an app system prompt the same instructions file. In these runs such calls came only from the reply-writing role, and the records hold no start times, so an overlap is not ruled out by proof. Folder creation is now locked and each instructions file gets its own name. A refused model no longer leaves a folder either. Both new tests failed before the fix.
+**Second Luna run (D-089), 2026-12-01.** Same command and code (`d8c245d3`), same CLI, settings and model. 2 of 2 runs `ok`, 74 of 74 appraisals applied, 333 attempts, 0 failed, 0 retries, no usage-limit message, no tool item, 16.6 minutes. The reporting rules were pushed before it started (second addendum to the match rule). No pass mark applies to Luna against itself. The headline measure was not computed.
+
+| Pair, 74 turns | Gap | Same direction | Opposite directions | Correlation | Rank correlation |
+|---|---|---|---|---|---|
+| Opus against Opus (O1, O2) | 0.0073 | 85.1% | 1 | 0.978 | 0.970 |
+| Luna against Luna (L1, L2) | 0.0224 | 78.4% | 4 | 0.822 | 0.822 |
+| L2 against O1 | 0.0350 | 63.5% | 10 | 0.643 | 0.665 |
+| L2 against O2 | 0.0339 | 59.5% | 7 | 0.664 | 0.669 |
+
+`slice4_compare` with L2 as the candidate printed **FAIL** on both parts: gap 0.0345 (limit 0.0110), agreement 61.5% (at least 80.1%).
+
+- **Luna varies more between its own runs:** its gap with itself is 3.1 times Opus's.
+- **Run-to-run variation is not the whole difference from Opus.** Luna's gap with itself (0.022) is smaller than its gap with Opus (0.030 to 0.035). Chosen after seeing the numbers: averaging the two runs of each model per turn still leaves a gap of 0.0299 and 70.3% agreement, and on 17 of 74 turns both Luna runs are more than 0.03 from both Opus runs.
+- **What this suggests, not shown:** with Luna the noise band of D-048 would probably be wider, so a small improvement would be harder to detect. How much wider for the headline measure is not known from these runs.
+- **Limit:** one pair of runs per model.
+
+**Fault found in the first Luna run, fixed after it** (the second Luna run used the older code on purpose, to repeat the first). Calls that started together each built their own temporary folder, and only the last was removed, so each Codex run left one behind (the tool list and an empty folder). A shared counter could also, in principle, have given two calls with an app system prompt the same instructions file. In these runs such calls came only from the reply-writing role, and the records hold no start times, so an overlap is not ruled out by proof. Folder creation is now locked and each instructions file gets its own name. A refused model no longer leaves a folder either. Both new tests failed before the fix.
 
 ## Not verified
 

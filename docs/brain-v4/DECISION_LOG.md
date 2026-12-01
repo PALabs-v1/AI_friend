@@ -705,3 +705,5 @@ When this was chosen, the Codex run's statuses, call counts and timings had been
 **Status:** RESOLVED (2026-12-01, Aniket: "Run Luna once more first") · **Blocking:** yes for the full run
 
 After the match check printed FAIL, Aniket was asked which model the baseline should use and chose to measure first how well `gpt-6-luna` agrees with itself: the same 74 turns once more, about 330 calls. The model choice and the full run stay open. How the repeat will be reported is in the second addendum to `prereg/slice-04-codex-match.md`, written before it ran.
+
+**Done 2026-12-01:** 2 of 2 runs `ok`. Luna against itself: gap 0.0224, agreement 78.4% (Opus against itself: 0.0073, 85.1%). With the second run as candidate the match check printed FAIL again. Details in `results/slice-04/baseline/HARNESS.md`.
