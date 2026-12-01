@@ -662,3 +662,19 @@ Proposed, in order. No `sudo`, and no new services.
 **Done 2026-12-01.** `/data` was not writable without admin access. Asked where to set up, Aniket answered "use admin access i approve". Admin access was used for one thing: creating `/data/slice4` and giving it to the login account. Any other use needs a new approval. Steps 1 and 3 are done: the repository is at `9b4bb58b` there, and the results are in `results/slice-04/baseline/HARNESS.md`. Step 2: Claude Code 2.1.332 is installed in the home folder from Anthropic's installer, read before it ran, with auto-update turned off in its settings (the program contains that setting's name; its effect was not observed). It is not signed in. Step 4 starts after Aniket signs in and gives the word (D-082).
 
 **Smoke test run (D-082), 2026-12-01.** Aniket signed in on home-gpu and answered "Signed in: run it now". 2 of 2 runs `ok`, 332 attempts, 0 failed. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-085: An invalid slice 4 run is run once more
+**Status:** RESOLVED (2026-12-01, Aniket: "Rerun once, report all") · **Blocking:** no
+
+Each invalid run is run once more from the start. The old file is kept and every rerun is reported with its reason. If the same run is invalid again, stop and ask Aniket. The stop after a third invalid run in one job (D-080) is unchanged.
+
+---
+
+## D-086: Try `gpt-6-luna` through Codex as a stand-in for Opus
+**Status:** RESOLVED (2026-12-01, Aniket) · **Blocking:** yes for the full run
+
+Asked to approve the Opus full run, Aniket answered: "try the harness with codex and gpt 6 luna, if both are identical then we will use codex it will save the limits". The Opus full run is therefore not approved. This reopens D-081 for the trial.
+
+Chosen next: match rule "Within Opus's own spread", written down in `prereg/slice-04-codex-match.md` before any Codex output; it needs one more Opus run on the same 74 turns (about 330 calls). Trial on home-gpu ("Home GPU, approved"): install Codex there, Aniket signs in, at most 10 short Codex calls to check isolation, then the 74-turn run of about 300 Codex calls, which starts only if those checks pass. No full run on either model is approved.

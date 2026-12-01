@@ -1,0 +1,46 @@
+# Preregistration: may `gpt-6-luna` stand in for Opus in the slice 4 baseline?
+
+Written and pushed 2026-12-01, before any Codex model call in this harness and before the second Opus run. The first Opus run (the real smoke test) had been run; its per-turn mood changes had not been looked at when this was written (only call counts, statuses and timings). Authority: D-086.
+
+## Question
+
+Aniket: "try the harness with codex and gpt 6 luna, if both are identical then we will use codex it will save the limits". Two different models are very unlikely to give identical numbers, so Aniket chose "within Opus's own spread".
+
+## Runs compared
+
+The same 74 turns in each: arm `current`, seeds 1000 and 1001, the first 37 turns, 1 repeat, one run at a time, on the same machine.
+
+| Name | Model | Note |
+|---|---|---|
+| O1 | `claude-opus-5-5` | the real smoke test already run at `9b4bb58b` |
+| O2 | `claude-opus-5-5` | the same command and code again |
+| C | `gpt-6-luna` through the Codex CLI | after the isolation checks below pass |
+
+## Measures
+
+For each turn, the run's mood change (`valence_delta`).
+
+- **Gap** between two runs: the mean over the 74 turns of the absolute difference of their mood changes.
+- **Direction** of a turn: up if the change is above 0.01, down if below -0.01, otherwise no change.
+- **Agreement** between two runs: the share of the 74 turns with the same direction.
+
+Opus against itself: `gap(O1, O2)` and `agree(O1, O2)`. Codex against Opus: the average of its value against O1 and its value against O2.
+
+## Pass rule
+
+Codex passes only if **both** hold:
+
+1. Codex's gap is at most **1.5 times** `gap(O1, O2)`.
+2. Codex's agreement is at least `agree(O1, O2)` **minus 5 percentage points**.
+
+All three runs must be `ok` (every turn's appraisal applied). An invalid run is run once more (D-085); if invalid again, stop and ask. If the two Opus runs give identical mood changes, `gap(O1, O2)` is 0 and only an exact Codex match can pass; the rule is not loosened.
+
+The 0.01 limit and averaging over both Opus runs were set by Claude; the 1.5 times and 5 points were in the option Aniket chose. Nothing here changes after a Codex result is seen.
+
+## What a pass does and does not mean
+
+A pass is a screen on 74 turns of one arm. It does not show that the two models would give the same headline result on the full design. A data set uses one model throughout: if Codex is used, the baseline and the later comparison both run on it, and results are reported as `gpt-6-luna` results. A fail keeps the baseline on Opus.
+
+## Isolation checks before run C
+
+The Codex CLI is an agent. Before run C, checks must show that its calls from this harness cannot run commands or use tools, and load no user settings, rules or instruction files. If they cannot be shown, run C does not start.
