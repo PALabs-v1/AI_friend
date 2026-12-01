@@ -4,15 +4,13 @@
 >
 > Nothing else is needed. This file finds where the cycle is and does the next piece.
 
-## Current owner review gate
+## Current gates
 
-As of 2026-11-30, D-073 records Aniket's instruction to stop for review after
-the PALabs reconciliation. Read
+The D-073 review stop was lifted on 2026-12-01 (D-075), so roadmap work may
+continue. Model-backed runs and GPU work still need Aniket's separate go-ahead
+for each; a `status` of `in-progress` does not grant it. Read
 [`docs/engineering/PALABS_RESUME_CHECKPOINT.md`](../../engineering/PALABS_RESUME_CHECKPOINT.md)
-first. If it says **awaiting owner review**, report that checkpoint and do not
-start the V4 roadmap, model-backed runs, or GPU work until Aniket explicitly
-approves resumption. A project status of `in-progress` describes the cycle; it
-does not grant that approval. After approval, continue with the steps below.
+for the resume sequence and the dirty worktrees to preserve.
 
 ## 1. Find where you are
 

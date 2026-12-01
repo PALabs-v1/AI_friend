@@ -38,14 +38,18 @@ a document was written supersede its retained proposal wording.
 | **14 — embedding provenance** | Wave A records `4d42db5a`; a later project-log entry records a seven-check Postgres/pgvector script on a throwaway container. | This is historical local database evidence, not a current deployment check. Apply `backend/db/schema.sql` before deploying that schema; validate current database and migration conditions first. |
 | **15 — conformance measure and stub backend** | Planned after 0, 2a and 13; no completed slice-15 result is recorded in the reviewed progress log. | Check existing backend/interface work before implementing. The planned round-trip and unsupported-capability checks must pass before claiming conformance. |
 
+## Updates after the 2026-11-30 snapshot
+
+On 2026-12-01 Aniket approved resuming the roadmap (D-075). Model-backed runs
+and GPU work still need a separate go-ahead. The slice rows above are the
+2026-11-30 snapshot.
+
 ## Conflicts and preservation notes
 
-- D-042 says to wire temporal memory in slices 4 and 5. The approved slice
-  cards and D-059 place a belief writer in 7 and read enforcement in 8, while
-  the recorded 4/5 result descriptions concern affect and trust. The current
-  reconciliation does not establish that D-042's wiring was completed; trace
-  the live store before choosing the correct owner and update the decision
-  record rather than silently resolving the conflict.
+- Resolved 2026-12-01 (D-076): temporal memory is wired in slices 7 and 8, not
+  in 4 and 5 as D-042 said. D-042's wiring was never done: no call to the
+  store's public methods was found in `backend/app` outside its own module at
+  `590c653d` (code search, not a live-turn trace).
 - The baseline harness and seed preregistration are recorded as uncommitted in
   `.claude/worktrees/agent-adab96b2975adf663`. On this review the worktree's
   status showed those baseline files as untracked. Preserve them; they are not

@@ -4,13 +4,13 @@
 
 ```yaml
 cycle: brain-v4-design
-current_phase: 04          # approved V4 slice plan; awaiting owner review to resume
-status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket review of the PALabs reconciliation checkpoint and explicit approval to resume the roadmap
+current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
+status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
+blocked_on: none for work without a model; each model-backed run and any GPU work needs Aniket's separate go-ahead (D-075)
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
-last_updated: 2026-11-30
-last_agent: codex
+last_updated: 2026-12-01
+last_agent: claude
 ```
 
 ## What this cycle is
@@ -25,8 +25,10 @@ The plan was approved in D-041 and work proceeded through slices 4b and 10a;
 the older phase table and progress rows below are retained as history. The
 current workspace checkpoint is `docs/engineering/PALABS_RESUME_CHECKPOINT.md`.
 The complete recorded slice matrix is [SLICE_STATUS.md](SLICE_STATUS.md).
-Aniket requested a stop for review after reconciliation. No third-party API
-key is needed for now; the existing optional provider has not been removed.
+Aniket requested a stop for review after reconciliation, and approved resuming
+on 2026-12-01 (D-075); model runs and GPU work still need a separate go-ahead.
+Temporal memory is wired in slices 7 and 8 (D-076). No third-party API key is
+needed for now; the existing optional provider has not been removed.
 
 | Slice | Recorded status and next gate |
 |---|---|
@@ -36,9 +38,9 @@ key is needed for now; the existing optional provider has not been removed.
 | 4 | Flagged implementation landed; model-backed baseline remains unrun. Resume only after owner says go. |
 | 4b | Flagged implementation landed; model-backed measure unrun and final fixes lack re-review after two critic rounds (D-071). See `results/slice-04b/`. |
 | 5 | Flagged implementation landed. Round 2 failed, fixes were made without a third review; model-backed suite remains unrun. See `results/slice-05/`. |
-| 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 9 needs its second rater identified. |
+| 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 7 is where the temporal belief writer is built (D-076). Slice 9 needs its second rater identified. |
 | 10a | Flagged value screen landed. Final fixes lack re-review; post-fix held-out result is contaminated. Fresh held-out data is needed; see D-072. |
-| 8, 11, 12, 15 | Planned; no completion evidenced in this progress log. Check source before resuming. |
+| 8, 11, 12, 15 | Planned; no completion evidenced in this progress log. Slice 8 wires supersession at read (D-076). Check source before resuming. |
 
 These rows summarize the committed records and source reviewed at
 `0585018d`; they are not fresh runtime or model evaluations. Do not treat a
@@ -112,3 +114,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-10-30 | claude | 07 | Aniket approved the numeric margins of preregs 4b, 7, 9 and 10 (D-064 to D-067) and chose two human raters for slice 9 (rater 2 still to be named). Builds are allowed to start after his usage limit resets at 3:40pm IST; a one-shot resume was scheduled for 3:41pm (session-only). Order: slice 4b tournament, slice 10a value screen, then the paused slice 4 baseline. |
 | 2026-10-30 | claude | 07 | Slice 4b shipped behind `MOOD_STYLE_DRIVE_ENABLED` (variant B, a mood reply-length line; A deleted) after a blind tournament and two critic rounds (D-068 to D-071). The proactive valence key is omitted by Aniket's choice. The model-backed measure is a harness only, not run; `void` is its likeliest verdict at 40 prompts. Slice 10a shipped behind `PERSONA_VALUE_SCREEN_ENABLED` (D-072); its last fixes are unreviewed and its held-out set is contaminated. Both listed for the final critic loop. `/tmp` was wiped mid-session (slice 5 critique evidence, codex-review2 and scratch-archive are gone; the repo is intact). The slice 4 baseline is still not run. |
 | 2026-12-01 | claude | 07 | Aniket said "fix CI". Behavior-preserving split of `SQLiteConnection._create_schema` (F2) and `value_screen._scan`, both D on radon; slice 10a README reworded for its own neutrality test; V6 timing tests keep 1 s locally and allow 5 s on CI (D-074, open to override); added an upgrade test for the `memories.id` rebuild, which no test reached before; added a radon pre-commit hook. One cold critic pass failed the first version (test too weak, hook scanned untracked files); both fixed with broken-variant checks, no second round. The roadmap stays paused awaiting review. |
+| 2026-12-01 | claude | 04 | CI repaired on `main` (`19b0b72c`, `590c653d`; the second moved the macOS job to `macos-15`, raised its limit to 35 minutes and excluded one blocked PDF link). Aniket approved resuming (D-075) and placed temporal-memory wiring in slices 7 and 8 (D-076). Repo-intel refreshed at `590c653d` (snapshot 109): `claims recheck` marked 12 claims stale and `claims verify all` cleared them; no claim left stale or disputed. No model or GPU run. |

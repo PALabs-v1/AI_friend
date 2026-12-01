@@ -1,8 +1,9 @@
 # PALabs reconciliation checkpoint
 
-Status: **awaiting Aniket's review**, 2026-11-30. The workspace reconciliation
-and resume plan are ready for review. This checkpoint does not authorize
-resuming the Brain V4 roadmap. The product checkout was at `0585018d` when this
+Status: **resume approved by Aniket on 2026-12-01** (D-075). The approval does
+not cover model-backed runs or GPU work, which still need a separate go-ahead.
+The reconciliation below was written on 2026-11-30, while it awaited review.
+The product checkout was at `0585018d` when this
 reconciliation began; use Git for the current head after the reconciliation
 commit is pushed.
 
@@ -88,12 +89,10 @@ its F1/F2 and Wave A resume steps are not current instructions.
   post-fix 40/40, so a fresh held-out set is needed.
 - Slice 9 still needs the second rater and adjudicator named. Slice 2b and 3
   depend on GPU/model gates; no local GPU availability claim was refreshed.
-- D-042 directs bi-temporal wiring inside slices 4 and 5, while the later slice
-  plan and D-059 place the belief writer/read enforcement in slices 7 and 8.
-  Current static inspection finds the store constructed and injected, with no
-  direct belief-writing or contradiction call outside the store. Dynamic paths
-  have not been ruled out. Do not silently choose an interpretation; resolve
-  the record before choosing the implementation sequence.
+- Resolved 2026-12-01 (D-076): temporal memory is wired in slices 7 (belief
+  writer) and 8 (read enforcement), not in 4 and 5 as D-042 said. At `590c653d`
+  no call to the store's public methods was found in `backend/app` outside its
+  own module. This is code search, not a live-turn trace.
 - F1 in the October checkpoint was fixed in `2569ae0a`. F2 was still present on
   2026-11-30. It was fixed on 2026-12-01 with the other CI failures (a second
   D-rated function, `value_screen._scan`, the slice 10a README wording and the
@@ -123,9 +122,13 @@ completeness.
 
 ## Resume sequence after Aniket's review
 
-1. Wait for Aniket's explicit approval. The current project status is
-   `awaiting-decision`; the older `in-progress` rows in the history do not
-   override this owner gate.
+Progress on 2026-12-01: step 1 is done (D-075). Steps 2 and 3 were run at
+`590c653d`; no claim is stale or disputed. The repo-intel gate is **closed**:
+14 files changed by the CI repair and these records have no read and review
+receipts at their current contents, and none were written. Step 4 is done
+(D-076). Step 5 is next and still needs the separate go-ahead.
+
+1. Done: Aniket's explicit approval (D-075).
 2. Read this checkpoint, `PROJECT_STATE.md`, `DECISION_LOG.md`, the slice
    matrix, and `docs/engineering/repo-intel/USAGE.md`. Check current Git and
    worktree state; preserve the 11 dirty non-main worktrees above.

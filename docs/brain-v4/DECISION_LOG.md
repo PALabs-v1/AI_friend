@@ -358,7 +358,7 @@ Aniket approved `phases/04-slice-plan.md` as written (slices 0 to 15, with 2 spl
 ---
 
 ## D-042: Bi-temporal memory: correct the evidence now, wire it in slices 4 and 5
-**Status:** RESOLVED (2026-10-28, Aniket) · **Resolve by:** slice 4 · **Blocking:** no
+**Status:** RESOLVED (2026-10-28, Aniket); the wiring location is SUPERSEDED by D-076 · **Resolve by:** slice 4 · **Blocking:** no
 
 The repo-intel audit found `TemporalMemoryStore` constructed (`core.py:91`) and injected but never called on the live path, while `evidence/` marks bi-temporal memory [PROVEN] (claims #3, #4). Aniket chose: correct the evidence package now (done: banner in `evidence/TECHNICAL_EVIDENCE_PACKAGE.md`), and wire the store inside slices 4 and 5 where belief revision is already planned, after the baseline harness exists so the effect can be measured. No behaviour change today.
 
@@ -563,3 +563,19 @@ The V6 tests timed single calls against 1 s. On shared CI runners 7 timing tests
 Taken: 1 s stays the limit outside CI, 5 s applies when `CI` is `1`, `true` or `yes`. The preregistration is unchanged. What this gives up: CI no longer fails for a slowdown that stays under 5 s. The critic removed the hit cap and saw calls go from about 0.7 s to 2.8 s, which only a local run would catch by time. An injected quadratic regex took 24.8 s and failed the 5 s guard.
 
 Alternatives: (a) 1 s everywhere and accept a red `main` at random; (b) skip the timing tests on CI, which loses the blowup guard; (c) scale the limit from a calibration measurement on each runner, which is more code and is itself timing-sensitive.
+
+---
+
+## D-075: Aniket approves resuming the roadmap
+**Status:** RESOLVED (2026-12-01, Aniket) · **Blocking:** no
+
+Aniket: "approve resuming, and record temporal memory wiring in slices 7 and 8". This lifts the review stop in D-073. It does not authorize a model-backed run or GPU work: each still needs his separate go-ahead, as he was told before approving. D-013 and D-036 on the home GPU are unchanged, as is D-010 (V3 stays frozen).
+
+---
+
+## D-076: Temporal memory is wired in slices 7 and 8, not 4 and 5
+**Status:** RESOLVED (2026-12-01, Aniket) · **Blocking:** no
+
+Slice 7 builds the belief writer and slice 8 enforces supersession at read, as the approved slice plan, D-023 and D-059 describe. This replaces D-042's instruction to wire the store inside slices 4 and 5, which are the affect and trust fixes. The rest of D-042 stands: the evidence package correction, and measuring the effect against the slice 2a harness.
+
+State at `590c653d`: D-042's wiring was never done. `core.py` constructs `TemporalMemoryStore` and passes it to the pipeline; `pipeline.py:111` stores the reference and nothing in `backend/app` reads it. A search of `backend/app` and `backend/main.py` found no call to the store's nine public methods outside its own module. Claim #3's runtime check (a grep for calls on the pipeline's reference) was rerun and passed, and the 15 tests in `tests/test_memory_truth.py` pass. This is code search, not a trace of a live turn.
