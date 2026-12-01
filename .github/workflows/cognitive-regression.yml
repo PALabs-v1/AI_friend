@@ -21,7 +21,9 @@ jobs:
   cognitive-tests:
     name: Backend Regression Suite
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The suite outgrew 10 minutes: runs on 2fd35872, e7d8fa5b and 9adf7ca7
+    # were cancelled at the limit, and 19b0b72c passed with 18 s to spare.
+    timeout-minutes: 20
     # Some runners expose a DEBUG environment variable with a non-boolean
     # value. AppSettings is intentionally strict, so keep CI deterministic.
     env:
