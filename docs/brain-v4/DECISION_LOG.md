@@ -730,3 +730,10 @@ The full run of D-090 was counting Codex calls as failed when Codex had lost its
 **Status:** RESOLVED (2026-12-01, Aniket: "Resume now, 4 at once") · **Blocking:** no
 
 The full run stopped when calls timed out, with 12 of 50 runs finished and the machine's log showing network trouble at about the same time. Aniket chose to resume at once with the same code, settings and concurrency. The 12 finished runs are kept; the 4 stopped ones are archived, run again and reported. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-093: Pause the slice 4 full run
+**Status:** RESOLVED (2026-12-01, Aniket: "pause for today and shutdown gpu") · **Blocking:** yes for the full run
+
+The run was stopped with 12 of 50 runs finished. Aniket asked for the Linux machine to be shut down and approved admin access for one command, a normal power off. No other admin use is approved. Resuming needs Aniket's word and the machine turned on. The Claude Code and Codex sign-ins stay on it so the run can resume; they are to be signed out after the full run. How to resume: `results/slice-04/baseline/HARNESS.md`.

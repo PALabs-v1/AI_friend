@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: nothing; the slice 4 baseline on gpt-6-luna is approved (D-090) and runs on home-gpu; the winner comparison needs its own approval
+blocked_on: slice 4 full run paused at 12 of 50 runs (D-093); resumes on Aniket's word with the Linux machine on; see results/slice-04/baseline/HARNESS.md
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-01
@@ -127,3 +127,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | Aniket chose `gpt-6-luna` for the slice 4 baseline, against the recommendation of Opus, and approved the full run at 4 runs at once (D-090). Recorded in the seed plan before any full-run call. |
 | 2026-12-01 | claude | 04 | The first full `gpt-6-luna` attempt counted completed calls as failed when Codex lost its connection (403, then HTTPS). Stopped on Aniket's choice (D-091): 505 attempts, no run finished. Fixed that and a stop-signal fault (the job ignored SIGINT and would have left runs calling the model). |
 | 2026-12-01 | claude | 04 | Full `gpt-6-luna` run (restarted at `bef1d38a`) stopped at 16:08 UTC with 12 of 50 runs ok: 3 calls timed out on every attempt while the machine's log showed network trouble. Resumed at 16:17 on Aniket's choice (D-092), finished files unchanged. Open: one unexplained CI test hang on `91a7f38a`; all CI checks passed on `bef1d38a`. |
+| 2026-12-01 | claude | 04 | Paused the full run on Aniket's request (D-093): 12 of 50 runs ok and copied to the research archive; clean stop with SIGTERM. Machine power off requested with the one admin command Aniket approved. |

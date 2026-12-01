@@ -241,6 +241,10 @@ This confirms the cause of the first attempt's failures: in finished runs, calls
 
 **Resume (D-092).** Same command and code at 16:17:37 UTC, 38 runs left. The 12 finished run files had unchanged SHA-256 hashes afterwards. The earlier job log is kept as `job.log.stop1`.
 
+**Paused, 2026-12-01 (D-093).** Stopped with `SIGTERM` at 16:25:46 UTC on Aniket's request: exit code 75, no harness or Codex process left. This is the new stop handling seen on a real run. 12 of 50 runs are finished and `ok` (`current` and `shuffled`, repeat 0 for all five seeds, and repeat 1 for seed 1000), at 4.53 calls per turn and about 16 minutes per run. The 4 runs in progress are `aborted` and run again on resume; 449 attempts were spent in them, besides the 109 of the first stop. The data folder was copied to the research archive with matching file hashes.
+
+To resume, on the same machine: check that `codex --version` still prints `codex-cli 0.167.1`, that Codex is signed in and that the clone is still at `bef1d38a` with no changes. **Do not pull.** A different version or code is refused. Then, in `/data/slice4/full2`, save `job.log` under a new name and start `full.sh` detached. At the earlier pace the 38 remaining runs take about 2 hours 40 minutes.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
