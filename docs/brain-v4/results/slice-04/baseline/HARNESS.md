@@ -223,10 +223,29 @@ The earlier Codex comparison runs are not affected: they recorded no failed atte
 
 Both faults have tests that failed before the fix. The data is kept at `/data/slice4/full` on the Linux machine and in the research archive. The new attempt starts from turn 1 in a new folder.
 
+## Full run on `gpt-6-luna`: first stop and resume, 2026-12-01
+
+Restarted from turn 1 at 15:11:52 UTC at `bef1d38a`, 4 runs at once. It stopped at 16:08:01 UTC with `repeated_failures` (exit code 75).
+
+| At the stop | Value |
+|---|---|
+| Finished runs | 12 of 50, all `ok`: 720 of 720 turns, no invalid turn |
+| Attempts in finished runs | 3,260; 0 failed, 0 retries, 5 background calls cancelled |
+| Attempts with a lost-connection notice | 474 (14.5%), all with a reply. Median 13.9 s against 5.9 s without |
+| What tripped the rule | 3 calls in `current` seed 1001 repeat 1, each timing out at 120 s on all 3 attempts (9 attempts) |
+| Stopped runs | 4, archived and run again from turn 1. 109 attempts spent in them (41, and last reported counts of 21, 30 and 17) |
+
+This confirms the cause of the first attempt's failures: in finished runs, calls that met `403 Forbidden` on the WebSocket completed with a reply. Why ChatGPT answers 403 is still not known.
+
+**The stop.** Progress stopped between 16:00:47 and 16:02:01. The machine's system log shows network trouble around the same time: DNS dropping to a reduced mode at 16:03:03, then connection timeouts and an unreachable VPN relay until 16:08. So a network fault is the likely cause. It is not shown by the run files: **on a timeout the harness keeps none of the CLI's output.** What caused the network fault, and whether four runs at once played a part, is not known.
+
+**Resume (D-092).** Same command and code at 16:17:37 UTC, 38 runs left. The 12 finished run files had unchanged SHA-256 hashes afterwards. The earlier job log is kept as `job.log.stop1`.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
-- How either real CLI behaves with 4 to 6 runs at once.
+- How Claude Code behaves with 4 to 6 runs at once. Codex at 4 at once is covered by the full run above.
+- What the CLI printed in a call that timed out: the harness does not keep it.
 - How many calls a full run will make. The smoke test made 4.49 per turn, which is about 13,500 for the baseline (`current` and `shuffled`) and the same again for the winner comparison, before retries. The number depends on reply speed (see above), so running several runs at once may change it.
 - How often a real model's appraisal cannot be read. The smoke test saw none in 74 turns, which still allows a rate of up to about 4% per turn (95% bound). One unreadable reply makes its run invalid, and at 0.1% per turn about 3 of 50 runs would be expected to be invalid. A repeat with an invalid run is left out, so the baseline gives no verdict until those runs are repeated with `--rerun-invalid`.
 
@@ -241,5 +260,7 @@ Offline checks on 2026-12-01, none with a real model:
 - **On the Linux machine for the full run (D-084), same day, at `9b4bb58b`:** the harness and doc-drift tests passed (54 of 54). All four command blocks above then ran in order with the stand-in, changing only the data folders and the CLI path: the smoke test (2 runs, 74 turns), both full sets (100 runs, 6,000 turns, all `ok`, 0 failed attempts) and `summarize`. The refusing `claude` stand-in first on `PATH` logged no call. Its verdicts are noise and are not reported. Against the 50-run Mac trial, all 3,000 mood changes of the `current` and `shuffled` arms were identical, while calls differed (13,521 against 9,575) because of the reflection count above.
 
 `backend/tests/test_slice4_baseline.py` runs the real `ClaudeCodeClient` against [`tests/fixtures/fake_claude_cli.py`](../../../../../backend/tests/fixtures/fake_claude_cli.py) and, for the end-to-end cases, starts the real harness processes. No test calls a model.
+
+**One unexplained hang in CI.** On `91a7f38a` (2026-12-01) the backend tests stopped making progress on Linux (cancelled by hand after 24 silent minutes) and on macOS (cancelled at the job's 35-minute limit). On Linux the last test reported was `test_api_keys_never_reach_a_run`; the next in order is the end-to-end Codex test. That test then passed 40 times in a row on a Mac and 61 times on the Linux machine, and later CI runs with the same temporary-folder change passed. The cause is not known.
 
 **No independent review of this fix.** A cold critic pass was started on 2026-12-01 and stopped at Aniket's request before it reported. There is no verdict. The checks above and the tests are the author's own.

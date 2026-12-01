@@ -723,3 +723,10 @@ Every write-up of this data set says that the results are `gpt-6-luna` results a
 **Status:** RESOLVED (2026-12-01, Aniket: "Stop, fix, restart") · **Blocking:** no
 
 The full run of D-090 was counting Codex calls as failed when Codex had lost its connection and then finished the turn. Aniket chose to stop it, fix the harness with a test, record each lost connection, and start again from turn 1 in a new folder with 4 runs at once. The stopped attempt is kept and reported and is not part of the data set: 505 attempts, 60 counted failed, 104 turns started, no run finished, no per-turn mood change written. Model, design and pass rule are unchanged. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-092: Resume the full run after the timeout stop
+**Status:** RESOLVED (2026-12-01, Aniket: "Resume now, 4 at once") · **Blocking:** no
+
+The full run stopped when calls timed out, with 12 of 50 runs finished and the machine's log showing network trouble at about the same time. Aniket chose to resume at once with the same code, settings and concurrency. The 12 finished runs are kept; the 4 stopped ones are archived, run again and reported. Details in `results/slice-04/baseline/HARNESS.md`.
