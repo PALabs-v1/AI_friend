@@ -2,7 +2,7 @@
 
 Fixed 2026-12-01 against [`REVIEW.md`](REVIEW.md) and D-077 to D-079. The design and pass rule are in [`prereg/slice-04.md`](../../../prereg/slice-04.md) and [`prereg/slice-04-seeds.md`](../../../prereg/slice-04-seeds.md).
 
-**No real model has run this version.** Every check used a stand-in for the `claude` command. A real smoke test and the full run each need Aniket's go-ahead (D-075).
+**A real smoke test ran on 2026-12-01** ([results](#real-smoke-test-2026-12-01)). No full set has run with a real model. The full run needs Aniket's go-ahead (D-075).
 
 ## Before a real run
 
@@ -93,19 +93,38 @@ All four keep `MOOD_STYLE_DRIVE_ENABLED`, `TRUST_EVIDENCE_MODEL_ENABLED` and `PE
 
 - **`current` is not `a40f9edc` (D-079).** It is today's `main` with the four slice flags off. In the review's offline comparison with a stand-in model, per-turn mood change differed on 0 of 360 turns in the six runs that completed on both versions. That does not prove the same behavior with a real model, and it does not cover runs that failed.
 - **Retrieval is not the product's.** The stand-in embedder ranks by shared words, not meaning. Results do not carry over to a real embedder.
-- **No graph database.** BrainBench's service builder uses a mock graph. Each reflection logs `[Reflection] Graph decay failed: object MagicMock can't be used in 'await' expression` (1,173 times in the 50-run offline trial). It is expected here. In two captured 60-turn runs, no prompt contained mock text.
+- **No graph database.** BrainBench's service builder uses a mock graph. Each reflection logs `[Reflection] Graph decay failed: object MagicMock can't be used in 'await' expression` (1,173 times in the 50-run offline trial). It is expected here. In two captured 60-turn runs, no prompt contained mock text. With a real model, reflection also extracts facts, and each write to the mock graph fails with `Reflection fact write failed` (48 times in the smoke test), so no fact is kept.
 - **Code defaults, not any installation.** A configured install with its own `.env`, persona or biography may behave differently.
 - **Replies are collected before they are passed on,** so a failed stream can be retried. This changes timing. Its effect on the mood measure has not been measured.
 - **The number of reflections depends on speed.** A new background reflection is skipped while the previous one is still running, so slower replies or a slower machine mean fewer reflections and fewer calls. Same job, same stand-in, only the reflection replies delayed by 0, 0.1 and 0.5 s: 39, 15 and 4 reflections in 60 turns, with all 60 mood changes identical. From the code, nothing a reflection saves is an input to either mood update (the semantic appraisal prompt takes the message and current mood; the rule-based update takes the message, mood or the message's tone, trust, recent user messages and the fixed identity rules; the weight adjustment uses a tone estimate whose prompt takes the message and mood). The stand-in's reflection replies may leave nothing to save, so this is not shown with a real model.
 - **Sampling is the CLI default.** The CLI has no temperature setting.
 - **The CLI may make its own side calls** on another model; the earlier probe reported a haiku model beside the pinned one.
 
+## Real smoke test, 2026-12-01
+
+On the Linux machine (D-084) at `9b4bb58b`, with the smoke command above changed in two ways: `--concurrency 1` (approved as one run at a time) and a data folder on that machine. `claude-opus-5-5` was the one model the probe reported; CLI 2.1.332, signed in through claude.ai.
+
+| Result | Value |
+|---|---|
+| Runs | 2 of 2 `ok` (seeds 1000 and 1001, `current`, 37 turns each, so both passed turn 36) |
+| Appraisals applied | 74 of 74 turns |
+| Call attempts | 332, plus the probe; 0 failed, 0 retries, no usage-limit message |
+| Cancelled | 2 background calls, one per run |
+| Calls per turn | 4.49: `INTERPRETATION` 179, `REALIZATION` 93, `EVALUATION` 31, `COMPRESSION` 29 |
+| Time | 9.8 minutes; 7.9 s per turn. Median call 2.4 to 4.7 s by role, longest 9.9 s |
+| Refused connections | Qdrant only, in both runs |
+
+At this rate a 3,000-turn set takes about 6.6 hours one run at a time, or about 1.7 hours at 4 at once if the CLI keeps the same speed, which is not tested.
+
+Seen in the run logs and expected: the mock graph errors above; 74 `workspace_session_id was not supplied` warnings; the product's reply check rejecting replies that claim memories or details it was not given, which adds reply calls; and one `RuntimeError: Event loop is closed` per run, printed while the process exits after the run finished. No harness process was left behind. The scores are not a result: this is not the approved design.
+
+
 ## Not verified
 
 - Whether the real CLI prints its usage-limit message on stdout, stderr or in the stream. All three are searched. The wording comes from strings in CLI 2.1.332.
 - How the real CLI behaves with 4 to 6 runs at once.
-- How many calls a real run makes now, which also depends on reply speed (see above). The only real figure, 4.1 per turn, comes from the old harness's smoke test, which makes the full baseline about 12,300 calls and the winner comparison a second set of the same size, before retries.
-- Whether a real model's replies leave every appraisal readable. One unreadable reply makes its run invalid.
+- How many calls a full run will make. The smoke test made 4.49 per turn, which is about 13,500 for the baseline (`current` and `shuffled`) and the same again for the winner comparison, before retries. The number depends on reply speed (see above), so running several runs at once may change it.
+- How often a real model's appraisal cannot be read. The smoke test saw none in 74 turns, which still allows a rate of up to about 4% per turn (95% bound). One unreadable reply makes its run invalid, and at 0.1% per turn about 3 of 50 runs would be expected to be invalid. A repeat with an invalid run is left out, so the baseline gives no verdict until those runs are repeated with `--rerun-invalid`.
 
 ## Tests
 
