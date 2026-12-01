@@ -52,3 +52,14 @@ Added after the Codex run had started, before the comparison was run and before 
 - **Unchanged:** the runs compared, the measures, both thresholds, the validity rule and the script.
 - **Changed:** PASS or FAIL no longer picks the model by itself. Aniket reads the report and decides.
 - **Reporting (added by Claude):** the report gives the script's PASS or FAIL as printed. If `gpt-6-luna` is used after a FAIL, the data set's write-up says that it failed this screen.
+
+## Second addendum, 2026-12-01 (D-089): Luna against itself
+
+Written after the FAIL above was known and before the second `gpt-6-luna` run started.
+
+- **Run L2:** the same command and code (`d8c245d3`) as run C, now called L1. The same validity rule, and one rerun of an invalid run (D-085).
+- **Main report:** the gap and agreement between L1 and L2, with the definitions above, beside Opus against itself (gap 0.0073, agreement 85.1%). Also the correlation and the number of turns in opposite directions.
+- **Also reported:** `slice4_compare` with L2 as the candidate, as printed. It does not replace the verdict for run C.
+- **No pass mark** is set for Luna against itself. Aniket reads the report and chooses the model (D-088).
+- **Not computed:** the baseline's headline measure.
+- **Limit:** one pair of runs per model gives one value of self-agreement for each, with no spread around it.

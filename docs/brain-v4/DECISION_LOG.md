@@ -698,3 +698,10 @@ While the Codex run of D-086 was going, Aniket wrote: "i think we can prefer lun
 When this was chosen, the Codex run's statuses, call counts and timings had been seen. No per-turn mood change from either Opus run or from the Codex run had been looked at.
 
 **Comparison, 2026-12-01:** the Codex run ended with 2 of 2 runs `ok`. The match check printed **FAIL** on both parts: gap 0.0310 against a limit of 0.0110, agreement 68.9% against at least 80.1%. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-089: Run `gpt-6-luna` once more before choosing the slice 4 model
+**Status:** RESOLVED (2026-12-01, Aniket: "Run Luna once more first") · **Blocking:** yes for the full run
+
+After the match check printed FAIL, Aniket was asked which model the baseline should use and chose to measure first how well `gpt-6-luna` agrees with itself: the same 74 turns once more, about 330 calls. The model choice and the full run stay open. How the repeat will be reported is in the second addendum to `prereg/slice-04-codex-match.md`, written before it ran.
