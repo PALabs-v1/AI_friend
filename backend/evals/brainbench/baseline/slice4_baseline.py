@@ -1,26 +1,28 @@
-"""Model-backed baseline for Brain V4 slice 4 (`docs/brain-v4/prereg/slice-04-seeds.md`).
+"""Run the Brain V4 slice 4 baseline and comparison through the local Claude
+Code CLI.
 
-Runs the CURRENT arm (AFFECT_USER_INPUT_ENABLED off) and its SHUFFLED control
-through `run_affect_suite` with the local Claude Code client. Every model call
-goes through `ClaudeCodeClient` (the local `claude` CLI); there is no HTTP API
-path here. One raw JSON per (arm, seed, repeat) is written to --raw; a second
-subcommand summarises them.
+Design: `docs/brain-v4/prereg/slice-04.md` and `slice-04-seeds.md`. How to run
+it, and its limits: `docs/brain-v4/results/slice-04/baseline/HARNESS.md`.
+There is no hosted API path.
 
-Run (from backend/):
-  python -m evals.brainbench.baseline.slice4_baseline run --arms current,shuffled \
-      --seeds 1000,1001,1002,1003,1004 --repeats 5 --turns 60 --raw /tmp/slice4-baseline/raw
-  python -m evals.brainbench.baseline.slice4_baseline summarize --raw /tmp/slice4-baseline/raw --out DIR
+`run` starts one process per (arm, seed, repeat). It makes real model calls,
+so it refuses to start without `--allow-model-calls`, which needs the owner's
+go-ahead (D-075). `summarize` makes none.
+
+From backend/:
+  python -m evals.brainbench.baseline.slice4_baseline run --allow-model-calls \
+      --concurrency 4
+  python -m evals.brainbench.baseline.slice4_baseline summarize --out DIR
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import dataclasses
-import itertools
+import contextlib
 import json
-import logging
-import random
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -28,38 +30,43 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
-from app.config import Config
-from app.llm.claude_code_client import ClaudeCodeClient
-from evals.brainbench.adapters import build_cognitive_service
-from evals.brainbench.affect_suite import (
-    run_affect_suite,
-    user_valence_reaches_mood,
+from evals.brainbench.baseline import slice4_env as design
+from evals.brainbench.baseline.slice4_client import LIMIT_RE
+from evals.brainbench.baseline.slice4_run import EXIT_STOPPED
+from evals.brainbench.baseline.slice4_summary import (
+    load_record,
+    mismatched_fields,
+    run_path,
+    summarize,
 )
-from evals.brainbench.stats import SuiteOutcome
-from evals.lifesim.generate import build
-from evals.lifesim.personas import PANEL
 
-MODEL = "claude-opus-5-5"
-SHUFFLE_BASE = 20261030
-SYSTEM2_TIMEOUT = 120.0
-ERROR_SENTINELS = (
-    "Error generating response.",
-    "I'm having trouble thinking right now",
-)
+BACKEND = Path(__file__).resolve().parents[3]
+REPO = BACKEND.parent
+# The code a run executes. A change under any of these starts a new data set.
+CODE_PATHS = ("backend/app", "backend/evals", "backend/crates")
+DEFAULT_RAW = "/tmp/slice4-baseline/raw"
 HEARTBEAT_SECONDS = 120.0
-DEFAULT_SEEDS = (1000, 1001, 1002, 1003, 1004)
+EXIT_COMPLETE, EXIT_PROBLEM = 0, 1
+RUN_MODULE = "evals.brainbench.baseline.slice4_run"
 
 
-def seed_archetype(seed: int) -> str:
-    return PANEL[DEFAULT_SEEDS.index(seed) if seed in DEFAULT_SEEDS else 0]
+class Refused(Exception):
+    """The job must not start or continue."""
 
 
-def shuffled_indices(seed: int, n: int) -> list[int]:
-    idx = list(range(n))
-    random.Random(SHUFFLE_BASE + seed).shuffle(idx)
-    return idx
+def _git(*args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(REPO), *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def code_tree(allow_dirty: bool) -> str:
+    dirty = _git("status", "--porcelain", "--", *CODE_PATHS)
+    if dirty and not allow_dirty:
+        raise Refused(f"uncommitted changes in the code under test:\n{dirty}")
+    trees = [_git("rev-parse", f"HEAD:{path}")[:12] for path in CODE_PATHS]
+    return "-".join(trees) + ("+dirty" if dirty else "")
 
 
 class ProgressLog:
@@ -67,532 +74,453 @@ class ProgressLog:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    def write(self, msg: str) -> None:
-        line = (
-            f"{datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')} slice4-baseline {msg}"
-        )
-        with self.path.open("a") as fh:
-            fh.write(line + "\n")
+    def write(self, message: str) -> None:
+        stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        line = f"{stamp} slice4-baseline {message}"
+        with self.path.open("a") as handle:
+            handle.write(line + "\n")
         print(line, flush=True)
 
 
-class CountingClient:
-    """Wraps the real `ClaudeCodeClient`; delegates every call and logs it.
+@contextlib.contextmanager
+def run_lock(raw: Path):
+    """Two jobs writing one data set would corrupt it."""
+    raw.mkdir(parents=True, exist_ok=True)
+    lock = raw / "job.lock"
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        try:
+            os.kill(int(lock.read_text()), 0)
+        except (ValueError, ProcessLookupError):
+            lock.unlink()  # the job that held it is gone
+            handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        else:
+            raise Refused(f"another job is using {raw} (see {lock})") from None
+    os.write(handle, str(os.getpid()).encode())
+    os.close(handle)
+    try:
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
 
-    Provenance per call: kind, role, requested model, temperature (not settable),
-    seed, repeat, duration, outcome. Nothing is retried.
+
+def provenance_probe(executable: str, env: dict[str, str]) -> dict[str, Any]:
+    """One CLI call that reports the model ids and CLI version. Raises if the
+    CLI cannot serve the approved model. Not counted as an experiment call.
     """
 
-    def __init__(self, inner: ClaudeCodeClient, tag: dict[str, Any]) -> None:
-        self.inner = inner
-        self.tag = tag
-        self.calls: list[dict[str, Any]] = []
-        self.turn_marker = 0
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.inner, name)
-
-    def _record(
-        self, kind, role, prompt, system, t0, out, error=None, caller_model=None
-    ) -> None:
-        failed = error is not None or any(s in (out or "") for s in ERROR_SENTINELS)
-        self.calls.append(
-            {
-                "kind": kind,
-                "role": str(getattr(role, "value", role)) if role is not None else None,
-                "model_requested": self.inner.model,
-                "model_asked_by_caller_overridden": caller_model,
-                "temperature": "not_settable_cli_default",
-                "seed": self.tag["seed"],
-                "repeat": self.tag["repeat"],
-                "arm": self.tag["arm"],
-                "turn_index": self.turn_marker,
-                "seconds": round(time.monotonic() - t0, 3),
-                "prompt_chars": len(prompt),
-                "system_chars": len(system or ""),
-                "out_chars": len(out or ""),
-                "failed": failed,
-                "error": error,
-            }
-        )
-        if failed:
-            # Diagnostic only: keep the failing prompt so the failure can be replayed.
-            self.calls[-1]["failed_prompt"] = prompt
-            self.calls[-1]["failed_system"] = system
-
-    async def generate(
-        self, prompt, system=None, model=None, options_override=None, role=None
-    ):
-        t0 = time.monotonic()
-        try:
-            # Pipeline roles ask for Ollama model names (e.g. llama3.2:3b), which the
-            # CLI rejects. Every role is pinned to the one frontier model.
-            out = await self.inner.generate(
-                prompt,
-                system=system,
-                model=self.inner.model,
-                options_override=options_override,
-                role=role,
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        with tempfile.TemporaryDirectory(prefix="slice4-probe-") as cwd:
+            return subprocess.run(
+                [executable, *args],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                cwd=cwd,
+                env=env,
+                check=False,
             )
-        except Exception as exc:  # recorded, then re-raised: no silent swallow
-            self._record("generate", role, prompt, system, t0, "", repr(exc), model)
-            raise
-        self._record("generate", role, prompt, system, t0, out, None, model)
-        return out
 
-    async def generate_stream(
-        self, prompt, system=None, model=None, options_override=None, role=None
-    ):
-        t0 = time.monotonic()
-        parts: list[str] = []
-        try:
-            async for chunk in self.inner.generate_stream(
-                prompt,
-                system=system,
-                model=self.inner.model,
-                options_override=options_override,
-                role=role,
-            ):
-                parts.append(chunk)
-                yield chunk
-        except Exception as exc:
-            self._record(
-                "generate_stream",
-                role,
-                prompt,
-                system,
-                t0,
-                "".join(parts),
-                repr(exc),
-                model,
-            )
-            raise
-        self._record(
-            "generate_stream", role, prompt, system, t0, "".join(parts), None, model
-        )
-
-
-def provenance_probe() -> dict[str, Any]:
-    """One CLI call with --output-format json to read the model id the CLI reports."""
-    t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="slice4-probe-") as cwd:
-        proc = subprocess.run(
-            [
-                Config.CLAUDE_CODE_EXECUTABLE,
-                "--print",
-                "--no-session-persistence",
-                "--tools",
-                "",
-                "--model",
-                MODEL,
-                "--output-format",
-                "json",
-                "Reply with the single word ok.",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=180,
-            cwd=cwd,
-            check=False,
-        )
-    info: dict[str, Any] = {"model_requested": MODEL, "returncode": proc.returncode}
+    version = cli("--version").stdout.strip()
+    proc = cli(
+        "--print",
+        "--no-session-persistence",
+        "--tools",
+        "",
+        "--model",
+        design.MODEL,
+        "--output-format",
+        "json",
+        "Reply with the single word ok.",
+    )
     try:
         data = json.loads(proc.stdout)
-        info["model_reported"] = sorted((data.get("modelUsage") or {}).keys())
-        info["is_error"] = data.get("is_error")
     except json.JSONDecodeError:
-        info["model_reported"] = []
-        info["stdout_head"] = proc.stdout[:200]
-    ver = subprocess.run(
-        [Config.CLAUDE_CODE_EXECUTABLE, "--version"],
+        data = {}
+    reported = sorted((data.get("modelUsage") or {}).keys())
+    if proc.returncode != 0 or data.get("is_error") or design.MODEL not in reported:
+        text = f"{proc.stdout}\n{proc.stderr}"
+        kind = "usage limit" if LIMIT_RE.search(text) else "probe failed"
+        raise Refused(
+            f"{kind}: exit {proc.returncode}, models reported {reported}: "
+            f"{text.strip()[:400]}"
+        )
+    return {
+        "time_utc": datetime.now(UTC).isoformat(),
+        "cli_version": version,
+        "models_reported": reported,
+    }
+
+
+def child_identity(arm: str, empty_env: Path) -> str:
+    """The settings fingerprint a run of this arm will have. No model call."""
+    proc = subprocess.run(
+        [sys.executable, "-m", RUN_MODULE, "--arm", arm, "--identity"],
         capture_output=True,
         text=True,
+        cwd=BACKEND,
+        env=design.pinned_env(arm, empty_env),
         check=False,
     )
-    info["cli_version"] = ver.stdout.strip()
-    info["probe_seconds"] = round(time.monotonic() - t0, 2)
-    info["note"] = (
-        "provenance probe, not an experiment call; not counted in call totals"
-    )
-    return info
+    if proc.returncode != 0:
+        raise Refused(f"arm {arm}: {proc.stderr.strip()[-600:]}")
+    return json.loads(proc.stdout.strip().splitlines()[-1])["settings_fingerprint"]
 
 
-async def one_run(
-    arm: str, seed: int, repeat: int, n_turns: int, max_turns: int | None
+def update_manifest(
+    raw: Path,
+    arms: list[str],
+    shape: dict[str, Any],
+    identities: dict[str, dict[str, str]],
 ) -> dict[str, Any]:
-    archetype = seed_archetype(seed)
-    sim, turns, annotations, _probes, _answers = build(seed, archetype, f"{n_turns}t")
-    if arm == "shuffled":
-        idx = shuffled_indices(seed, len(turns))
-        texts = [turns[i].text for i in idx]
-        turns = [
-            dataclasses.replace(t, text=txt)
-            for t, txt in zip(turns, texts, strict=True)
-        ]
-    elif arm != "current":
-        raise ValueError(f"arm {arm!r} is not part of the baseline")
-    if max_turns is not None:
-        turns, annotations = turns[:max_turns], annotations[:max_turns]
-
-    tag = {"arm": arm, "seed": seed, "repeat": repeat}
-    client = CountingClient(ClaudeCodeClient(model=MODEL), tag)
-    started = time.monotonic()
-    record: dict[str, Any] = {
-        "arm": arm,
-        "seed": seed,
-        "repeat": repeat,
-        "archetype": archetype,
-        "n_turns_requested": n_turns,
-        "n_turns_replayed": len(turns),
-        "flag_AFFECT_USER_INPUT_ENABLED": bool(Config.AFFECT_USER_INPUT_ENABLED),
-        "started_utc": datetime.now(UTC).isoformat(),
-    }
-    with tempfile.TemporaryDirectory(prefix="slice4-run-") as tmp:
-        with (
-            patch.object(Config, "OLLAMA_URL", "http://127.0.0.1:9"),
-            patch("app.cognitive.identity.find_persona_file", return_value=None),
-        ):
-            service = build_cognitive_service(
-                "llm_augmented", Path(tmp), llm_service=client
+    """Create or extend the data set's manifest, refusing anything that would
+    mix runs of different designs, code, settings or CLI versions.
+    """
+    path = raw / "manifest.json"
+    if path.exists():
+        manifest = json.loads(path.read_text())
+        if manifest["design"] != shape:
+            raise Refused(
+                f"{raw} holds a different design {manifest['design']}; asked for "
+                f"{shape}. Use another --raw directory."
             )
+    else:
+        manifest = {"design": shape, "arms": {}, "probes": []}
+    for arm in arms:
+        before = manifest["arms"].get(arm)
+        if before is not None and before != identities[arm]:
+            changed = sorted(k for k in before if before[k] != identities[arm].get(k))
+            raise Refused(
+                f"arm {arm} already has runs with a different {changed}. Use "
+                "another --raw directory; runs are never mixed."
+            )
+        manifest["arms"][arm] = identities[arm]
+    return manifest
+
+
+def archive(raw: Path, job: tuple[str, int, int]) -> None:
+    """Move an unusable record aside before its run is repeated, so that every
+    repeat stays visible and counted.
+    """
+    source = run_path(raw, *job)
+    if not source.exists():
+        return
+    folder = raw / "_archive" / job[0]
+    folder.mkdir(parents=True, exist_ok=True)
+    number = len(list(folder.glob(f"{source.stem}.*.json"))) + 1
+    os.replace(source, folder / f"{source.stem}.{number}.json")
+
+
+def plan_jobs(
+    raw: Path, jobs: list[tuple[str, int, int]], rerun_invalid: bool
+) -> list[tuple[str, int, int]]:
+    """The jobs still to run. A finished run is kept. An aborted, failed,
+    unreadable or missing one runs again. An invalid one runs again only when
+    asked, because repeating it is a retry of the whole run.
+    """
+    keep = {"ok"} if rerun_invalid else {"ok", "invalid"}
+    return [j for j in jobs if load_record(run_path(raw, *j))[1] not in keep]
+
+
+def refuse_foreign_runs(
+    raw: Path,
+    jobs: list[tuple[str, int, int]],
+    identities: dict[str, dict[str, str]],
+) -> None:
+    """The manifest alone cannot catch a run file that was copied in, or left
+    behind when the manifest was removed, so each kept run is checked too.
+    """
+    for job in jobs:
+        record, state = load_record(run_path(raw, *job))
+        if state not in ("ok", "invalid"):
+            continue
+        fields = mismatched_fields(record, identities[job[0]])
+        if fields:
+            raise Refused(
+                f"{run_path(raw, *job)} does not come from this data set: it has "
+                f"a different {fields}. Use another --raw directory."
+            )
+
+
+def read_progress(path: Path) -> dict[str, int]:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {"turn": 0, "attempts": 0, "failed_attempts": 0}
+
+
+class Job:
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        todo,
+        empty_env: Path,
+        tree: str,
+        cli_version: str,
+    ):
+        self.args, self.todo = args, todo
+        self.raw = Path(args.raw)
+        self.empty_env, self.tree = empty_env, tree
+        self.cli_version = cli_version
+        self.log = ProgressLog(Path(args.progress or self.raw.parent / "progress.log"))
+        self.running: dict[tuple[str, int, int], asyncio.subprocess.Process] = {}
+        self.stopped: str | None = None
+        self.done = self.invalid = self.failed = 0
+        self.attempts = self.failed_attempts = 0
+        self.turns_per_run = args.max_turns or args.turns
+        self.started = time.monotonic()
+
+    def progress_path(self, job) -> Path:
+        return self.raw / "_progress" / f"{job[0]}_seed{job[1]}_rep{job[2]}.json"
+
+    def status_line(self) -> str:
+        live = [read_progress(self.progress_path(j)) for j in self.running]
+        turns = self.done * self.turns_per_run + sum(
+            max(p["turn"] - 1, 0) for p in live
+        )
+        total = len(self.todo) * self.turns_per_run
+        elapsed = (time.monotonic() - self.started) / 60
+        eta = f"{elapsed / turns * (total - turns):.0f}m" if turns else "unknown"
+        return (
+            f"{100 * turns / total if total else 100:.0f}% runs={self.done}/"
+            f"{len(self.todo)} turns={turns}/{total} "
+            f"attempts={self.attempts + sum(p['attempts'] for p in live)} "
+            f"failed_attempts="
+            f"{self.failed_attempts + sum(p['failed_attempts'] for p in live)} "
+            f"invalid_runs={self.invalid} failed_runs={self.failed} "
+            f"elapsed={elapsed:.1f}m eta={eta}"
+        )
+
+    async def heartbeat(self) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            self.log.write(f"heartbeat {self.status_line()}")
+
+    @staticmethod
+    def kill(process: asyncio.subprocess.Process) -> None:
+        # Each run leads its own process group, so this also ends the CLI
+        # processes it started.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+
+    def stop(self, reason: str) -> None:
+        if self.stopped is None:
+            self.stopped = reason
+            self.log.write(f"STOPPING: {reason}")
+            for process in list(self.running.values()):
+                if process.returncode is None:
+                    self.kill(process)
+
+    async def run_job(self, job: tuple[str, int, int]) -> None:
+        arm, seed, repeat = job
+        archive(self.raw, job)
+        out, progress = run_path(self.raw, *job), self.progress_path(job)
+        progress.unlink(missing_ok=True)
+        log_path = self.raw / "_logs" / f"{arm}_seed{seed}_rep{repeat}.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        command = [
+            sys.executable, "-m", RUN_MODULE,
+            "--arm", arm, "--seed", str(seed), "--repeat", str(repeat),
+            "--turns", str(self.args.turns), "--out", str(out.resolve()),
+            "--progress-file", str(progress.resolve()),
+            "--code-revision", self.tree,
+            "--cli-version", self.cli_version,
+            "--cli-executable", self.args.cli_executable,
+            "--call-timeout", str(self.args.call_timeout),
+            "--retry-delays", self.args.retry_delays,
+        ]  # fmt: skip
+        if self.args.max_turns is not None:
+            command += ["--max-turns", str(self.args.max_turns)]
+        with log_path.open("ab") as log_file:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=BACKEND,
+                env=design.pinned_env(arm, self.empty_env),
+                stdout=log_file,
+                stderr=log_file,
+                start_new_session=True,
+            )
+            self.running[job] = process
             try:
-                outcomes = await _replay(sim, turns, annotations, service, client, seed)
-                record["status"] = "ok"
-            except Exception as exc:
-                outcomes = []
-                record["status"] = "failed"
-                record["error"] = repr(exc)
-            # Let background learning tasks finish so their calls are counted.
-            late = getattr(service.cognitive, "last_reflection_task", None)
-            if late is not None and not late.done():
-                try:
-                    await asyncio.wait_for(late, timeout=120)
-                except Exception as exc:
-                    record["late_task_error"] = repr(exc)
-        await client.inner.close()
-    record["seconds"] = round(time.monotonic() - started, 2)
-    record["finished_utc"] = datetime.now(UTC).isoformat()
-    record["outcomes"] = [
-        {
-            "turn_id": o.probe_key,
-            "valence_delta": o.metrics["valence_delta"],
-            "oracle_user_valence": o.metrics["oracle_user_valence"],
-            "system2_completed": o.metrics["system2_completed"],
-        }
-        for o in outcomes
-    ]
-    record["calls"] = client.calls
-    return record
+                code = await process.wait()
+            finally:
+                self.kill(process)  # nothing it started may outlive it
+                self.running.pop(job, None)
 
+        record, state = load_record(out)
+        if record is None:
+            # Killed or crashed before writing. Keep the calls it made visible.
+            spent = read_progress(progress)
+            state = "aborted" if self.stopped else "failed"
+            record = {
+                "arm": arm, "seed": seed, "repeat": repeat, "status": state,
+                "stop_reason": self.stopped or f"run process exited {code}",
+                "attempts_before_stop": spent["attempts"],
+                "n_turns_replayed": 0, "calls": [], "outcomes": [],
+            }  # fmt: skip
+            design.atomic_write_json(out, record)
+        calls = record.get("calls", [])
+        self.attempts += len(calls) or record.get("attempts_before_stop", 0)
+        self.failed_attempts += sum(c["failed"] for c in calls)
+        self.log.write(
+            f"run-end {arm} seed={seed} rep={repeat} status={state} "
+            f"attempts={len(calls)}"
+        )
+        if self.stopped:
+            return
+        if code == EXIT_STOPPED:
+            detail = record.get("stop_detail", "").strip().replace("\n", " ")
+            self.stop(f"{record.get('stop_reason')}: {detail[:300]}")
+            return
+        if state not in ("ok", "invalid"):
+            self.failed += 1
+            tail = log_path.read_text(errors="replace")[-800:]
+            self.stop(
+                f"a run {state} (a harness or code fault would repeat in every "
+                f"run): {record.get('error') or tail}"
+            )
+            return
+        self.done += 1
+        if state == "invalid":
+            self.invalid += 1
+            if self.invalid > self.args.max_invalid_runs:
+                self.stop(
+                    f"{self.invalid} runs are invalid, above --max-invalid-runs "
+                    f"{self.args.max_invalid_runs}; find out why before spending "
+                    "more calls"
+                )
+        self.log.write(f"progress {self.status_line()}")
 
-async def _replay(sim, turns, annotations, service, client, seed) -> list[SuiteOutcome]:
-    simulation = (sim, turns, annotations, [], [])
-    # Tag each call with the turn it belongs to: wrap process_event's turn counter.
-    cog = service.cognitive
-    original = cog.process_event
+    async def run(self) -> int:
+        queue = list(self.todo)
 
-    async def tagged(raw_event):
-        client.turn_marker += 1
-        async for out in original(raw_event):
-            yield out
+        async def worker() -> None:
+            while queue and self.stopped is None:
+                await self.run_job(queue.pop(0))
 
-    cog.process_event = tagged  # harness-local; product code untouched
-    return await run_affect_suite(
-        simulation,
-        service,
-        persona_seed=seed,
-        progress_every=10,
-        system2_timeout=SYSTEM2_TIMEOUT,
-    )
-
-
-def run_path(raw: Path, arm: str, seed: int, repeat: int) -> Path:
-    return raw / arm / f"seed{seed}_rep{repeat}.json"
+        beat = asyncio.create_task(self.heartbeat())
+        try:
+            await asyncio.gather(*(worker() for _ in range(self.args.concurrency)))
+        finally:
+            beat.cancel()
+            for process in list(self.running.values()):
+                self.kill(process)
+        self.log.write(
+            f"{'stopped' if self.stopped else 'finished'} {self.status_line()}"
+        )
+        if self.stopped:
+            return EXIT_STOPPED
+        return EXIT_COMPLETE
 
 
 async def cmd_run(args: argparse.Namespace) -> int:
-    raw = Path(args.raw)
-    log = ProgressLog(Path(args.progress))
+    if not args.allow_model_calls:
+        raise Refused(
+            "run makes real model calls. It needs the owner's go-ahead (D-075), "
+            "then --allow-model-calls."
+        )
     arms = args.arms.split(",")
+    unknown = sorted(set(arms) - set(design.ARM_FLAGS))
+    if unknown:
+        raise Refused(f"unknown arms: {unknown}")
     seeds = [int(s) for s in args.seeds.split(",")]
-    jobs = [
-        (arm, seed, rep)
-        for rep in range(args.repeats)
-        for seed in seeds
-        for arm in arms
-    ]
-    jobs = [j for j in jobs if not run_path(raw, *j).exists()]
-    prov_path = raw / "provenance.json"
-    if not prov_path.exists():
-        raw.mkdir(parents=True, exist_ok=True)
-        prov = provenance_probe()
-        prov_path.write_text(json.dumps(prov, indent=2))
-        log.write(f"provenance {json.dumps(prov)}")
-    total = len(jobs)
-    state = {"done": 0, "calls": 0, "failed_calls": 0, "failed_runs": 0}
-    t0 = time.monotonic()
-    log.write(
-        f"start jobs={total} concurrency={args.concurrency} turns={args.turns} max_turns={args.max_turns}"
-    )
+    for seed in seeds:
+        design.seed_archetype(seed)  # raises on an unregistered seed
+    if args.concurrency < 1:
+        raise Refused("--concurrency must be at least 1")
 
-    async def heartbeat() -> None:
-        while True:
-            await asyncio.sleep(HEARTBEAT_SECONDS)
-            el = time.monotonic() - t0
-            pct = 100.0 * state["done"] / total if total else 100.0
-            eta = (
-                (el / state["done"] * (total - state["done"]))
-                if state["done"]
-                else float("nan")
-            )
-            log.write(
-                f"heartbeat {pct:.0f}% runs={state['done']}/{total} calls={state['calls']} "
-                f"failed_calls={state['failed_calls']} failed_runs={state['failed_runs']} "
-                f"elapsed={el / 60:.1f}m eta={eta / 60:.1f}m"
-            )
-
-    hb = asyncio.create_task(heartbeat())
-    sem = asyncio.Semaphore(args.concurrency)
-
-    async def worker(job: tuple[str, int, int]) -> None:
-        arm, seed, rep = job
-        async with sem:
-            rec = await one_run(arm, seed, rep, args.turns, args.max_turns)
-        p = run_path(raw, *job)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(rec))
-        state["done"] += 1
-        state["calls"] += len(rec["calls"])
-        state["failed_calls"] += sum(c["failed"] for c in rec["calls"])
-        state["failed_runs"] += rec["status"] != "ok"
-        el = time.monotonic() - t0
-        eta = el / state["done"] * (total - state["done"])
-        log.write(
-            f"run-done {arm} seed={seed} rep={rep} status={rec['status']} calls={len(rec['calls'])} "
-            f"seconds={rec['seconds']} | {100.0 * state['done'] / total:.0f}% runs={state['done']}/{total} "
-            f"calls={state['calls']} failed_calls={state['failed_calls']} eta={eta / 60:.1f}m"
+    raw = Path(args.raw)
+    tree = code_tree(args.allow_dirty)
+    with run_lock(raw), tempfile.TemporaryDirectory(prefix="slice4-env-") as tmp:
+        empty_env = Path(tmp) / "empty.env"
+        empty_env.touch()
+        fingerprints = {arm: child_identity(arm, empty_env) for arm in arms}
+        probe = provenance_probe(
+            args.cli_executable, design.pinned_env(arms[0], empty_env)
         )
-
-    try:
-        await asyncio.gather(*(worker(j) for j in jobs))
-    finally:
-        hb.cancel()
-    log.write(
-        f"finished runs={state['done']}/{total} calls={state['calls']} failed_calls={state['failed_calls']} "
-        f"failed_runs={state['failed_runs']} wall={(time.monotonic() - t0) / 60:.1f}m"
-    )
-    return 0
-
-
-# ---------------------------------------------------------------- summarize
-
-
-def _outcomes(
-    rec: dict[str, Any], skip_turns: set[str] | None = None
-) -> list[SuiteOutcome]:
-    outs = []
-    for o in rec["outcomes"]:
-        if skip_turns and o["turn_id"] in skip_turns:
-            continue
-        outs.append(
-            SuiteOutcome(
-                probe_key=o["turn_id"],
-                persona_seed=rec["seed"],
-                suite="affect",
-                categories=("affect",),
-                metrics={
-                    "valence_delta": o["valence_delta"],
-                    "oracle_user_valence": o["oracle_user_valence"],
-                    "system2_completed": o["system2_completed"],
-                },
-                mode="llm_augmented",
-            )
-        )
-    return outs
-
-
-def _delta(outs: list[SuiteOutcome]) -> dict[str, Any] | None:
-    try:
-        return user_valence_reaches_mood(outs)
-    except ValueError:
-        return None
-
-
-def _flagged_turns(rec: dict[str, Any]) -> set[str]:
-    ids = [o["turn_id"] for o in rec["outcomes"]]
-    bad: set[str] = set()
-    for c in rec["calls"]:
-        if c["failed"] and 1 <= c["turn_index"] <= len(ids):
-            bad.add(ids[c["turn_index"] - 1])
-    for o in rec["outcomes"]:
-        if o["system2_completed"] < 1.0:
-            bad.add(o["turn_id"])
-    return bad
-
-
-def _band(values: list[float]) -> float | None:
-    if len(values) < 2:
-        return None
-    return max(abs(a - b) for a, b in itertools.combinations(values, 2))
-
-
-def summarize(raw: Path) -> dict[str, Any]:
-    recs = [json.loads(p.read_text()) for p in sorted(raw.glob("*/seed*_rep*.json"))]
-    prov = (
-        json.loads((raw / "provenance.json").read_text())
-        if (raw / "provenance.json").exists()
-        else {}
-    )
-    out: dict[str, Any] = {"provenance": prov, "arms": {}}
-    for arm in sorted({r["arm"] for r in recs}):
-        arm_recs = [r for r in recs if r["arm"] == arm]
-        seeds = sorted({r["seed"] for r in arm_recs})
-        reps = sorted({r["repeat"] for r in arm_recs})
-        per_seed: dict[str, Any] = {}
-        for seed in seeds:
-            rs = [r for r in arm_recs if r["seed"] == seed and r["status"] == "ok"]
-            deltas = [d["cliffs_delta"] for r in rs if (d := _delta(_outcomes(r)))]
-            per_seed[str(seed)] = {
-                "n_runs_ok": len(rs),
-                "deltas_by_repeat": [round(x, 4) for x in deltas],
-                "mean_delta": round(sum(deltas) / len(deltas), 4) if deltas else None,
-                "noise_band": None
-                if _band(deltas) is None
-                else round(_band(deltas), 4),
+        identities = {
+            arm: {
+                "settings_fingerprint": fingerprints[arm],
+                "code_tree": tree,
+                "model": design.MODEL,
+                "cli_version": probe["cli_version"],
+                "embedder": design.EMBEDDER_ID,
             }
-        # pooled per repeat: all-turn and flagged-excluded
-        pooled, pooled_clean, means = [], [], []
-        for rep in reps:
-            rs = [r for r in arm_recs if r["repeat"] == rep and r["status"] == "ok"]
-            outs = [o for r in rs for o in _outcomes(r)]
-            clean = [o for r in rs for o in _outcomes(r, _flagged_turns(r))]
-            d, dc = _delta(outs), _delta(clean)
-            if d:
-                pooled.append(d["cliffs_delta"])
-                means.append(
-                    (
-                        d["positive_mean_delta"],
-                        d["negative_mean_delta"],
-                        d["n_positive"],
-                        d["n_negative"],
-                    )
-                )
-            if dc:
-                pooled_clean.append(dc["cliffs_delta"])
-        calls = [c for r in arm_recs for c in r["calls"]]
-        out["arms"][arm] = {
-            "runs": len(arm_recs),
-            "runs_ok": sum(r["status"] == "ok" for r in arm_recs),
-            "runs_failed": [
-                {"seed": r["seed"], "repeat": r["repeat"], "error": r.get("error")}
-                for r in arm_recs
-                if r["status"] != "ok"
-            ],
-            "pooled_delta_by_repeat": [round(x, 4) for x in pooled],
-            "pooled_delta_mean": round(sum(pooled) / len(pooled), 4)
-            if pooled
-            else None,
-            "pooled_noise_band": None
-            if _band(pooled) is None
-            else round(_band(pooled), 4),
-            "pooled_delta_excluding_flagged_turns_by_repeat": [
-                round(x, 4) for x in pooled_clean
-            ],
-            "pooled_noise_band_excluding_flagged_turns": None
-            if _band(pooled_clean) is None
-            else round(_band(pooled_clean), 4),
-            "pos_neg_mean_valence_delta_by_repeat": [
-                {
-                    "positive_mean": round(a, 5),
-                    "negative_mean": round(b, 5),
-                    "n_pos": c,
-                    "n_neg": d,
-                }
-                for a, b, c, d in means
-            ],
-            "per_seed": per_seed,
-            "model_calls": len(calls),
-            "failed_calls": sum(c["failed"] for c in calls),
-            "calls_by_role_kind": _group(calls),
-            "turns_replayed": sum(r["n_turns_replayed"] for r in arm_recs),
-            "turns_flagged": sum(
-                len(_flagged_turns(r)) for r in arm_recs if r["status"] == "ok"
-            ),
-            "turns_system2_incomplete": sum(
-                o["system2_completed"] < 1.0 for r in arm_recs for o in r["outcomes"]
-            ),
-            "wall_seconds_sum_of_runs": round(sum(r["seconds"] for r in arm_recs), 1),
+            for arm in arms
         }
-    cur, shuf = out["arms"].get("current"), out["arms"].get("shuffled")
-    if (
-        cur
-        and shuf
-        and cur["pooled_delta_mean"] is not None
-        and shuf["pooled_delta_mean"] is not None
-    ):
-        bands = [
-            b
-            for b in (cur["pooled_noise_band"], shuf["pooled_noise_band"])
-            if b is not None
+        shape = {
+            "seeds": seeds,
+            "repeats": args.repeats,
+            "turns": args.turns,
+            "max_turns": args.max_turns,
+        }
+        manifest = update_manifest(raw, arms, shape, identities)
+        manifest["probes"].append(probe)
+        jobs = [
+            (arm, seed, repeat)
+            for repeat in range(args.repeats)
+            for seed in seeds
+            for arm in arms
         ]
-        out["comparison"] = {
-            "current_minus_shuffled_mean_delta": round(
-                cur["pooled_delta_mean"] - shuf["pooled_delta_mean"], 4
-            ),
-            "larger_noise_band": max(bands) if bands else None,
-            "void_threshold": 0.165,
-            "void_triggered": bool(bands) and max(bands) > 0.165,
-        }
-    return out
-
-
-def _group(calls: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
-    g: dict[str, dict[str, float]] = {}
-    for c in calls:
-        k = f"{c['role']}|{c['kind']}"
-        e = g.setdefault(k, {"n": 0, "failed": 0, "seconds": 0.0})
-        e["n"] += 1
-        e["failed"] += int(c["failed"])
-        e["seconds"] = round(e["seconds"] + c["seconds"], 2)
-    return g
+        refuse_foreign_runs(raw, jobs, identities)
+        design.atomic_write_json(raw / "manifest.json", manifest)
+        todo = plan_jobs(raw, jobs, args.rerun_invalid)
+        job = Job(args, todo, empty_env, tree, probe["cli_version"])
+        job.log.write(
+            f"start runs={len(todo)} (of {len(jobs)}) concurrency={args.concurrency} "
+            f"turns={args.max_turns or args.turns} raw={raw}"
+        )
+        print(f"follow: tail -f {job.log.path}", flush=True)
+        return await job.run()
 
 
 def cmd_summarize(args: argparse.Namespace) -> int:
     summary = summarize(Path(args.raw))
-    text = json.dumps(summary, indent=2)
     if args.out:
-        out = Path(args.out)
-        out.mkdir(parents=True, exist_ok=True)
-        (out / "summary.json").write_text(text)
-    print(text)
-    return 0
+        design.atomic_write_json(Path(args.out) / "summary.json", summary)
+    print(json.dumps(summary, indent=2))
+    return EXIT_COMPLETE
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = ap.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--allow-model-calls", action="store_true")
+    run.add_argument("--arms", default="current,shuffled")
+    run.add_argument("--seeds", default=",".join(map(str, design.DEFAULT_SEEDS)))
+    run.add_argument("--repeats", type=int, default=design.DESIGN_REPEATS)
+    run.add_argument("--turns", type=int, default=design.DESIGN_TURNS)
+    run.add_argument("--max-turns", type=int, help="smoke only: first N turns")
+    run.add_argument("--concurrency", type=int, default=1)
+    run.add_argument("--raw", default=DEFAULT_RAW)
+    run.add_argument("--progress", help="default: progress.log beside --raw")
+    run.add_argument("--rerun-invalid", action="store_true")
+    run.add_argument("--max-invalid-runs", type=int, default=2)
+    run.add_argument("--cli-executable", default="claude")
+    run.add_argument("--call-timeout", type=float, default=120.0)
+    run.add_argument("--retry-delays", default="2,5")
+    run.add_argument(
+        "--allow-dirty", action="store_true", help="tests only; marks the data set"
+    )
+    summary = sub.add_parser("summarize")
+    summary.add_argument("--raw", default=DEFAULT_RAW)
+    summary.add_argument("--out")
+    return ap
 
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.WARNING)
-    ap = argparse.ArgumentParser()
-    sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run")
-    r.add_argument("--arms", default="current,shuffled")
-    r.add_argument("--seeds", default=",".join(map(str, DEFAULT_SEEDS)))
-    r.add_argument("--repeats", type=int, default=5)
-    r.add_argument("--turns", type=int, default=60)
-    r.add_argument(
-        "--max-turns",
-        type=int,
-        default=None,
-        help="smoke only: replay the first N turns",
-    )
-    r.add_argument("--concurrency", type=int, default=1)
-    r.add_argument("--raw", default="/tmp/slice4-baseline/raw")
-    r.add_argument("--progress", default="/tmp/slice4-baseline/progress.log")
-    s = sub.add_parser("summarize")
-    s.add_argument("--raw", default="/tmp/slice4-baseline/raw")
-    s.add_argument("--out", default=None)
-    args = ap.parse_args(argv)
-    if args.cmd == "run":
-        return asyncio.run(cmd_run(args))
-    return cmd_summarize(args)
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "run":
+            return asyncio.run(cmd_run(args))
+        return cmd_summarize(args)
+    except Refused as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return EXIT_PROBLEM
 
 
 if __name__ == "__main__":

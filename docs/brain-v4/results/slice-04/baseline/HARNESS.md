@@ -1,0 +1,119 @@
+# Slice 4 baseline harness: how to run it, and its limits
+
+Fixed 2026-12-01 against [`REVIEW.md`](REVIEW.md) and D-077 to D-079. The design and pass rule are in [`prereg/slice-04.md`](../../../prereg/slice-04.md) and [`prereg/slice-04-seeds.md`](../../../prereg/slice-04-seeds.md).
+
+**No real model has run this version.** Every check used a stand-in for the `claude` command. A real smoke test and the full run each need Aniket's go-ahead (D-075).
+
+## Before a real run
+
+1. Commit your changes. The harness refuses uncommitted code under `backend/app`, `backend/evals` or `backend/crates`.
+2. Pick a data folder with `--raw`. The default is `/tmp/slice4-baseline/raw`. `/tmp` was wiped once during this cycle, so use a folder outside `/tmp` and outside the repository for a run you need to keep.
+3. Keep the folder out of Git. Run files store the prompt and system text of every failed attempt.
+
+## Commands
+
+Run from `backend/` with the repository's virtualenv Python.
+
+**Smoke test** (two runs of 37 turns, so both pass turn 36; about 300 calls at the earlier smoke rate of 4.1 per turn, plus one probe call):
+
+```bash
+python -m evals.brainbench.baseline.slice4_baseline run --allow-model-calls \
+    --arms current --seeds 1000,1001 --repeats 1 --max-turns 37 --concurrency 2 \
+    --raw /tmp/slice4-baseline/smoke/raw
+```
+
+A smoke data set never produces a verdict. `summarize` marks it `not_a_result_not_the_approved_design`.
+
+**Full baseline** (`current` and `shuffled`, 5 seeds, 5 repeats, 60 turns, D-054):
+
+```bash
+python -m evals.brainbench.baseline.slice4_baseline run --allow-model-calls \
+    --concurrency 4 --raw "$HOME/slice4-baseline/raw"
+```
+
+**Winner comparison**, later, into the same folder so one manifest guards both sets. It needs the same code and CLI version as the baseline:
+
+```bash
+python -m evals.brainbench.baseline.slice4_baseline run --allow-model-calls \
+    --arms winner,winner_shuffled --concurrency 4 --raw "$HOME/slice4-baseline/raw"
+```
+
+**Score** (no model calls):
+
+```bash
+python -m evals.brainbench.baseline.slice4_baseline summarize \
+    --raw "$HOME/slice4-baseline/raw" --out /tmp/slice4-baseline/summary
+```
+
+**Watch progress:** the job prints a `tail -f` command for its `progress.log` (beside the `--raw` folder unless `--progress` is set). It adds a heartbeat every 2 minutes.
+
+## What stops a job, and resuming
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every planned run finished. Some may be `invalid`: check the summary. |
+| 75 | Stopped. The log line starting `STOPPING:` says why. |
+| 1 | Refused before starting (no permission flag, uncommitted code, failed probe, mixed data set, another job holds the folder). |
+
+The job stops, and kills the runs in progress, when:
+
+- a call's output matches a usage-limit message (D-054). A successful reply of 300 characters or fewer that opens with that wording counts too, so a model reply such as "You've hit your limit" would stop the job by mistake; the run file's `stop_detail` shows the text;
+- 3 calls in a row in one run fail all 3 attempts (a backstop for a limit message the pattern does not know);
+- any run crashes, because a harness or code fault would repeat in every run;
+- more than `--max-invalid-runs` runs (default 2) are invalid since this job started. The count starts at zero again on resume.
+
+To resume, run the same command with the same `--raw`. Finished runs (`ok` or `invalid`) are kept. Aborted, failed, unreadable and missing runs run again, and the old file moves to `_archive/`. `--rerun-invalid` also repeats invalid runs; that is a retry of a whole run, so report it. A run that is repeated spends its calls again from turn 1.
+
+The harness refuses to add runs to a folder when the design, code, settings, model, CLI version or stand-in embedder differ. It checks each finished run file as well as the manifest, so a copied-in or left-over file is refused on resume and listed as `not_from_this_data_set` by `summarize`. **A CLI update between two resumes therefore blocks the resume.** Turn off CLI auto-update for the length of the data set.
+
+## What each run does
+
+- **One process per run.** Patches, settings and log watchers cannot reach another run.
+- **Pinned settings (D-077).** Every environment variable the settings object reads is removed, the `.env` lookup points at an empty file, and only the arm's flag is added. A run refuses to start if any slice flag differs from its arm. Other variables stay, so the CLI can sign in.
+- **No local personal files.** The persona-file and biography lookups return nothing.
+- **Stand-in embedder (D-078).** Words are hashed into a unit vector. No embedding service is needed.
+- **No network.** The run process refuses every IP connection; only the CLI child talks to the model. Each run file lists what was refused under `blocked_connections`. On this code that is Qdrant at `127.0.0.1:6333`, which the memory store reaches for while it is built. So a run neither reads nor writes a service running on your machine, and behaves the same whether or not one is up. This covers Python sockets, not a native library that opens its own.
+- **One model.** Every call goes to `claude-opus-5-5` through the local CLI, whatever name the pipeline asks for. Each `run` command first makes one probe call and refuses if the CLI does not report that model.
+- **Counted retries (D-055).** At most 2, after 2 s and 5 s. Every attempt is recorded. A cancelled call is recorded as cancelled, not failed.
+- **Invalid runs (D-055).** A run is `invalid`, and not scored, if on any turn the semantic appraisal never applied a reading. The reason is recorded per turn: it did not run, it was cancelled, the call failed every attempt, or the reply could not be read. The suite's own `system2_completed` flag is kept for reference only.
+- **Scoring.** A repeat is pooled only if all five seeds are `ok`. Left-out repeats, invalid runs, archived runs, retries and failed attempts are listed. `spent_including_archived` also counts runs that were later repeated; use it for the retry count D-055 asks you to report. A run killed before it wrote its calls adds only its last reported attempt count. The pass rule is D-048 and D-050.
+
+## Arms
+
+| Arm | Flag on | Text |
+|---|---|---|
+| `current` | none | in order |
+| `shuffled` | none | shuffled by `random.Random(20261030 + seed)` |
+| `winner` | `AFFECT_USER_INPUT_ENABLED` | in order |
+| `winner_shuffled` | `AFFECT_USER_INPUT_ENABLED` | shuffled |
+
+All four keep `MOOD_STYLE_DRIVE_ENABLED`, `TRUST_EVIDENCE_MODEL_ENABLED` and `PERSONA_VALUE_SCREEN_ENABLED` off.
+
+## What a result can and cannot claim
+
+- **`current` is not `a40f9edc` (D-079).** It is today's `main` with the four slice flags off. In the review's offline comparison with a stand-in model, per-turn mood change differed on 0 of 360 turns in the six runs that completed on both versions. That does not prove the same behavior with a real model, and it does not cover runs that failed.
+- **Retrieval is not the product's.** The stand-in embedder ranks by shared words, not meaning. Results do not carry over to a real embedder.
+- **No graph database.** BrainBench's service builder uses a mock graph. Each reflection logs `[Reflection] Graph decay failed: object MagicMock can't be used in 'await' expression` (1,173 times in the 50-run offline trial). It is expected here. In two captured 60-turn runs, no prompt contained mock text.
+- **Code defaults, not any installation.** A configured install with its own `.env`, persona or biography may behave differently.
+- **Replies are collected before they are passed on,** so a failed stream can be retried. This changes timing. Its effect on the mood measure has not been measured.
+- **Sampling is the CLI default.** The CLI has no temperature setting.
+- **The CLI may make its own side calls** on another model; the earlier probe reported a haiku model beside the pinned one.
+
+## Not verified
+
+- Whether the real CLI prints its usage-limit message on stdout, stderr or in the stream. All three are searched. The wording comes from strings in CLI 2.1.332.
+- How the real CLI behaves with 4 to 6 runs at once.
+- How many calls a real run makes now. The only real figure, 4.1 per turn, comes from the old harness's smoke test, which makes the full baseline about 12,300 calls and the winner comparison a second set of the same size, before retries.
+- Whether a real model's replies leave every appraisal readable. One unreadable reply makes its run invalid.
+
+## Tests
+
+Offline checks on 2026-12-01, none with a real model:
+
+- **Full-size trial:** the approved design (`current` and `shuffled`, 5 seeds, 5 repeats, 60 turns) at concurrency 4, with the stand-in labelling every turn `REMEMBER`. All 50 runs finished `ok` on the final code: 3,000 turns, 9,575 attempts, 0 failed, 0 invalid, 23 background calls cancelled, and Qdrant refused in all 50. Its scores are noise from a stand-in and are not reported.
+- **Trace of one 20-turn run:** one network connection attempted (Qdrant), every database inside the run's temporary folder, one other write (the run file), and no read of a persona file, biography or `.env`, though all three exist in the checkout. In a control, the same tracer did record ordinary reads there.
+- **Prompt scan:** every prompt of two 60-turn runs (`CHAT` 270, `REMEMBER` 183) had no mock text, home path, owner name or email address. The same scan found all 60 appraisal prompts in each.
+
+`backend/tests/test_slice4_baseline.py` runs the real `ClaudeCodeClient` against [`tests/fixtures/fake_claude_cli.py`](../../../../../backend/tests/fixtures/fake_claude_cli.py) and, for the end-to-end cases, starts the real harness processes. No test calls a model.
+
+**No independent review of this fix.** A cold critic pass was started on 2026-12-01 and stopped at Aniket's request before it reported. There is no verdict. The checks above and the tests are the author's own.

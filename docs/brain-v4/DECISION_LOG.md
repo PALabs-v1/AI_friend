@@ -583,20 +583,38 @@ State at `590c653d`: D-042's wiring was never done. `core.py` constructs `Tempor
 ---
 
 ## D-077: Which settings the slice 4 baseline runs with
-**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+**Status:** RESOLVED (2026-12-01, Aniket: "use your recommendations and fix the harness"; option (a)) · **Blocking:** no
 
 The harness reads whatever `.env` it finds. From `main`, 16 of 147 settings differ from code defaults, including model intent classification (off locally, on by default). The smoke test ran where no `.env` existed. Alternatives: (a) pin code defaults and ignore `.env`; (b) pin a written list of values copied from the local `.env`; (c) leave it unpinned, which makes the run depend on the folder it starts in. **Recommendation:** (a). Evidence: `results/slice-04/baseline/REVIEW.md` B1 and B7.
 
 ---
 
 ## D-078: How memory writes work during the slice 4 baseline
-**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+**Status:** RESOLVED (2026-12-01, Aniket: "use your recommendations and fix the harness"; option (a)) · **Blocking:** no
 
 The harness points embeddings at a closed port, so any turn labelled `REMEMBER` fails and the whole run keeps no turns. Alternatives: (a) a fixed offline stand-in embedder inside the harness: repeatable and needs no service, but retrieval differs from a real embedder; (b) the real local Ollama embedder: closer to the product, adds a service the run depends on; (c) skip memory writes in the harness: changes the system under test. **Recommendation:** (a). Evidence: review B1.
 
 ---
 
 ## D-079: Whether `main` with flags off counts as the slice 4 `current` arm
-**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+**Status:** RESOLVED (2026-12-01, Aniket: "use your recommendations and fix the harness"; option (a)) · **Blocking:** no
 
 `prereg/slice-04.md` defines `current` as `main` at `a40f9edc` and asks for the baseline before any code change. Slice 4 code has since landed behind a flag, so the order cannot be met literally. Offline, with a fake model on code defaults, per-turn mood change differed on 0 of 360 turns between the two versions (six completed runs). Alternatives: (a) run `main` with every slice flag off and asserted, recording that limit; (b) run an export of `a40f9edc`, which needs a one-line harness change for the missing flag. **Recommendation:** (a).
+
+---
+
+## D-080: Choices Claude made while fixing the slice 4 harness
+**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for the full run
+
+D-054, D-055 and D-077 to D-079 do not settle these. They are built as follows.
+
+1. A reply the appraisal cannot read counts as an unrecovered appraisal failure, so the run is invalid. It is not retried, because the call itself succeeded. Alternative: score it as "mood unmoved", which mixes a measurement failure into the measure.
+2. A job also stops after 3 calls in a row in one run fail every attempt, in case the usage-limit wording is unknown; after any crashed run; and once more than 2 runs are invalid since the job started (`--max-invalid-runs`).
+3. A failed or aborted run runs again from turn 1 on resume, with the old file kept. The preregistration said a failed run is not retried.
+4. Streaming replies are collected before they are passed on, so a failed stream can be retried. This changes timing; the effect on the measure is not measured.
+5. A cancelled call is recorded as cancelled, not failed.
+6. Retry waits are 2 s and 5 s. The suite waits for an appraisal long enough for all three attempts.
+7. The second headline excludes only turns with a call that failed every attempt.
+8. The run process refuses all network connections, so no run depends on, or writes to, a service running on the machine.
+
+**Recommendation:** keep all eight. Item 1 is the one that can cost the most: if a real model often returns unreadable appraisals, runs will be invalid and the job will stop after the third. The smoke test shows how often.

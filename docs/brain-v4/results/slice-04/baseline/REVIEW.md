@@ -2,6 +2,8 @@
 
 Reviewed 2026-12-01 against [`prereg/slice-04.md`](../../../prereg/slice-04.md), [`prereg/slice-04-seeds.md`](../../../prereg/slice-04-seeds.md) and D-048, D-050, D-054, D-055.
 
+**Update 2026-12-01:** the faults below are fixed in code and checked offline. See [Fix status](#fix-status-2026-12-01) at the end and [`HARNESS.md`](HARNESS.md). The sections before it describe the harness as preserved at `9adf7ca7`.
+
 ## Verdict: do not run it yet
 
 A run with this code could lose whole runs, score failed appraisals as good data, and keep bad runs on resume. Its numbers could not be trusted, and the approved design is about 12,300 Opus calls.
@@ -103,3 +105,31 @@ Needs Aniket (open in the decision log):
 3. Reruns after finding faults in the review's own setup: a logging level of `CRITICAL` hid the errors the suite watches for, and an early version comparison read `.env` on one side only. Both were fixed and the affected experiments rerun; only the corrected results appear here. The settings comparison was checked against one setting known to differ.
 
 The experiment scripts were kept in the session scratchpad and are **not committed**, so these results cannot be rerun from the repository. Each blocker's fix should add the matching test.
+
+## Fix status (2026-12-01)
+
+Aniket approved D-077 to D-079 as recommended and asked for the fix. **No real model was called**; every check used a stand-in for the `claude` command. Tests are in `backend/tests/test_slice4_baseline.py`. **The fix has not been reviewed independently:** a critic pass was stopped at Aniket's request before it reported.
+
+| # | Fix |
+|---|---|
+| B1 | Fixed stand-in embedder in the harness (D-078). A 50-run, 3,000-turn offline trial with every turn labelled `REMEMBER` lost no run. |
+| B2 | The harness records whether each turn's appraisal applied a parsed reading. A turn where it never did makes the run `invalid`. |
+| B3 | At most 2 retries, each attempt recorded; the summary reports the count. |
+| B4 | The harness captures the CLI's stdout, stderr and stream. A usage-limit message stops the job; so do 3 calls in a row that fail every attempt. Resume repeats aborted and failed runs and keeps the old files. Where the real CLI prints that message is still not verified. |
+| B5 | One process per run. |
+| B6 | Scoring no longer uses `system2_completed`. The shared suite code is unchanged. |
+| B7 | Code defaults are pinned, `.env` is ignored, and a run refuses if a slice flag differs from its arm (D-077). |
+| M1 | Only complete repeats are pooled and the rest are listed. Run files are written atomically. |
+| M2 | `winner` and `winner_shuffled` arms added. |
+| M3 | Tests added. |
+| m1 | An unregistered seed is refused. |
+| m2 | The probe runs on every `run`, including a resume, and a failed probe starts nothing. |
+
+Two faults the review missed, found while fixing, also fixed and tested:
+
+| # | Fault | Fix |
+|---|---|---|
+| F1 | A run connected to Qdrant on `127.0.0.1:6333` while building its memory store. With a Qdrant running, it would have checked for the `ai_friend_memories` collection and created it if missing (from the code; no Qdrant was running to observe). | The run process refuses all IP connections. |
+| F2 | The first version of the fix guarded only the manifest. A run file from other code, copied in or left after the manifest was removed, would have been kept and pooled. | Each finished run file must match the manifest, on resume and in the summary. |
+
+What is still open is listed in [`HARNESS.md`](HARNESS.md#not-verified). Before a full run: the real smoke test there, with Aniket's go-ahead, and D-080.

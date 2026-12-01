@@ -46,3 +46,25 @@ No silent retries. Every model call is logged with role, kind (`generate` or `ge
 ## Budget gate
 
 Projected calls = arms (2) x seeds (5) x repeats (5) x calls per run. If the projection exceeds 600 model calls or 3 hours of wall time, the full run does not start and the projection plus options are reported.
+
+---
+
+## Addendum, 2026-12-01 (before any full-run model call)
+
+The text above is kept as written. Where this addendum differs, this addendum applies. The only model calls made before it are the 2026-10-30 smoke tests and replays in [`results/slice-04/baseline/README.md`](../results/slice-04/baseline/README.md). Seeds, turns, arms, shuffle rule, repeats, noise band, model and pass rule are unchanged.
+
+| Topic | Now | Authority |
+|---|---|---|
+| Settings | Code defaults; `.env` is ignored; all four slice flags off except the arm's | D-077 |
+| `current` arm | Today's `main` with the slice flags off, not `a40f9edc` | D-079 |
+| Embeddings | A fixed stand-in (hashed words) replaces the closed port, which lost whole runs. Retrieval is not that of a real embedder | D-078 |
+| Winner arms | `winner` and `winner_shuffled` set `AFFECT_USER_INPUT_ENABLED` | `prereg/slice-04.md` arms |
+| Failed calls | At most 2 retries (after 2 s and 5 s), every attempt recorded. This replaces "No silent retries ... not retried" | D-055 |
+| Invalid run | The semantic appraisal never applied a reading on some turn, including a reply that could not be read. Not scored | D-055; the unreadable-reply case is D-080 |
+| Failed or aborted run | Stops the job. It runs again from turn 1 on resume and the old file is kept | D-054; D-080 |
+| Second headline | Excludes turns with a call that failed every attempt (a recovered call does not exclude its turn) | D-080 |
+| System 2 timeout | Long enough for all three attempts of one call (397 s at the 120 s client timeout), the same for every arm | D-080 |
+| Isolation | One process per run; the run process makes no network connection | D-080 |
+| Budget gate | Superseded: the full design is approved. Stop at the first usage-limit message | D-054 |
+
+How to run it: [`results/slice-04/baseline/HARNESS.md`](../results/slice-04/baseline/HARNESS.md).

@@ -43,9 +43,12 @@ a document was written supersede its retained proposal wording.
 On 2026-12-01 Aniket approved resuming the roadmap (D-075). Model-backed runs
 and GPU work still need a separate go-ahead. The slice rows above are the
 2026-11-30 snapshot. Also on 2026-12-01 the slice 4 baseline harness was
-copied to `main` and reviewed; it is not safe to run yet. See the
-[review](results/slice-04/baseline/REVIEW.md) and D-077 to D-079. This updates
-the uncommitted-harness note below.
+copied to `main` and reviewed. The same day, D-077 to D-079 were resolved as
+recommended and the harness was fixed and checked offline. No real model has
+run it; a smoke test and the full run need Aniket's go-ahead, and D-080 is
+open. See [how to run it](results/slice-04/baseline/HARNESS.md) and the
+[review](results/slice-04/baseline/REVIEW.md). This updates the
+uncommitted-harness note below.
 
 ## Conflicts and preservation notes
 

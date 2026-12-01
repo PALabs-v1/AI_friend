@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 baseline waits on harness fixes, D-077 to D-079, and a separate model-run go-ahead (D-075); other work without a model is not blocked
+blocked_on: slice 4 baseline waits on Aniket's go-ahead for a real smoke test and then the full run (D-075), and on D-080 before the full run; other work without a model is not blocked
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-01
@@ -35,7 +35,7 @@ needed for now; the existing optional provider has not been removed.
 | 0, 1, 6, 14 | Wave A landed; see 2026-10-28 log and its review findings. |
 | 2a, 13 | Harness and model-role routing landed; results in `results/slice-02a/` and `results/slice-13/`. |
 | 2b, 3 | Per-tier baseline not established here; GPU size sweep awaits hand-back. |
-| 4 | Flagged implementation landed; model-backed baseline remains unrun. The preserved harness is not safe to run yet (`results/slice-04/baseline/REVIEW.md`). |
+| 4 | Flagged implementation landed; model-backed baseline remains unrun. Harness fixed and checked offline on 2026-12-01 (`results/slice-04/baseline/HARNESS.md`); no real-model check yet. |
 | 4b | Flagged implementation landed; model-backed measure unrun and final fixes lack re-review after two critic rounds (D-071). See `results/slice-04b/`. |
 | 5 | Flagged implementation landed. Round 2 failed, fixes were made without a third review; model-backed suite remains unrun. See `results/slice-05/`. |
 | 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 7 is where the temporal belief writer is built (D-076). Slice 9 needs its second rater identified. |
@@ -116,3 +116,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 07 | Aniket said "fix CI". Behavior-preserving split of `SQLiteConnection._create_schema` (F2) and `value_screen._scan`, both D on radon; slice 10a README reworded for its own neutrality test; V6 timing tests keep 1 s locally and allow 5 s on CI (D-074, open to override); added an upgrade test for the `memories.id` rebuild, which no test reached before; added a radon pre-commit hook. One cold critic pass failed the first version (test too weak, hook scanned untracked files); both fixed with broken-variant checks, no second round. The roadmap stays paused awaiting review. |
 | 2026-12-01 | claude | 04 | CI repaired on `main` (`19b0b72c`, `590c653d`; the second moved the macOS job to `macos-15`, raised its limit to 35 minutes and excluded one blocked PDF link). Aniket approved resuming (D-075) and placed temporal-memory wiring in slices 7 and 8 (D-076). Repo-intel refreshed at `590c653d` (snapshot 109): `claims recheck` marked 12 claims stale and `claims verify all` cleared them; no claim left stale or disputed. No model or GPU run. |
 | 2026-12-01 | claude | 04 | Preserved the uncommitted slice 4 baseline harness on `main` (four files byte-identical; the JSON gained a final newline), and reviewed it offline with a fake model (no model call). Verdict: do not run yet; seven blockers, including whole runs lost on memory-write turns and failed appraisals counted as completed. Opened D-077 to D-079. The old worktree was not changed. |
+| 2026-12-01 | claude | 04 | Aniket: "use your recommendations and fix the harness" (D-077 to D-079 resolved as recommended). Fixed the review's B1 to B7, M1 to M3, m1, m2, plus two faults found while fixing (a run reached for the local Qdrant; run files were not checked against the manifest). The approved design completed offline with a stand-in CLI on the final code: 50 runs, 3,000 turns, no failed or invalid run. A critic pass was started and stopped at Aniket's request before it reported, so the fix has no independent verdict. Raised the regression gate's CI limit from 10 to 20 minutes (three earlier runs were cancelled at it). Opened D-080 for my own harness choices. No real model call and no GPU. See `results/slice-04/baseline/HARNESS.md`. |
