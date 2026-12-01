@@ -133,6 +133,20 @@ Recorded on 2026-12-01 by pointing each CLI at a stand-in server on the same mac
 **Codex, as this harness calls it** ([`slice4_codex.py`](../../../../../backend/evals/brainbench/baseline/slice4_codex.py)): no tools. A call with an app system prompt sends that text in place of Codex's own instructions. A call without one sends Codex's own instructions, as Claude Code does with its own (D-087). The user settings and the working folder's instruction file were left out. **An `AGENTS.md` in the Codex home folder is still sent**, so the harness refuses to start, and stops a run, if one exists. It also requires a ChatGPT sign-in, removes API key variables, and stops the run if a reply ever contains a tool, command or file item.
 
 
+## Codex isolation checks, 2026-12-01 (D-086)
+
+On the Linux machine, Codex 0.167.1, before any run with it. Seven real calls of the ten approved.
+
+| Check | Result |
+|---|---|
+| Stand-in server tells Codex to run `cat` on a test file, harness flags, five tool forms | All five refused as unsupported; nothing ran |
+| Control: the same with the shell tool on and no sandbox | The command ran, read the file, and the harness's event check caught the `command_execution` item |
+| Real isolated calls | No tool, command or file item in any; asked to read a test file holding a random code, it replied `CANNOT` and the code appeared nowhere; asked to quote instruction files, `NONE` |
+| Real calls with an app system prompt | 25 and 49 input tokens, which leaves no room for tool definitions |
+| Real tool list | With Codex's own instructions it named three tools; those names are written in those instructions. With an app prompt instead, `NONE` |
+
+Limits. The request a signed-in Codex sends cannot be recorded; the request evidence is from a Codex with no sign-in. On calls without an app prompt, the model reads instructions that mention tools it does not have. The event check sees tools that run: a command that failed to start in the sandbox left no event. On this machine the read-only sandbox cannot start (`bwrap: loopback: Failed RTM_NEWADDR`), and the code-mode helper program is not installed, so neither kind of command could run there anyway; do not count on either elsewhere. A real call with the tools left on could not run code for that second reason, which is why the stand-in control above is the control that counts.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
