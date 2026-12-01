@@ -96,6 +96,7 @@ All four keep `MOOD_STYLE_DRIVE_ENABLED`, `TRUST_EVIDENCE_MODEL_ENABLED` and `PE
 - **No graph database.** BrainBench's service builder uses a mock graph. Each reflection logs `[Reflection] Graph decay failed: object MagicMock can't be used in 'await' expression` (1,173 times in the 50-run offline trial). It is expected here. In two captured 60-turn runs, no prompt contained mock text.
 - **Code defaults, not any installation.** A configured install with its own `.env`, persona or biography may behave differently.
 - **Replies are collected before they are passed on,** so a failed stream can be retried. This changes timing. Its effect on the mood measure has not been measured.
+- **The number of reflections depends on speed.** A new background reflection is skipped while the previous one is still running, so slower replies or a slower machine mean fewer reflections and fewer calls. Same job, same stand-in, only the reflection replies delayed by 0, 0.1 and 0.5 s: 39, 15 and 4 reflections in 60 turns, with all 60 mood changes identical. From the code, nothing a reflection saves is an input to either mood update (the semantic appraisal prompt takes the message and current mood; the rule-based update takes the message, mood or the message's tone, trust, recent user messages and the fixed identity rules; the weight adjustment uses a tone estimate whose prompt takes the message and mood). The stand-in's reflection replies may leave nothing to save, so this is not shown with a real model.
 - **Sampling is the CLI default.** The CLI has no temperature setting.
 - **The CLI may make its own side calls** on another model; the earlier probe reported a haiku model beside the pinned one.
 
@@ -103,7 +104,7 @@ All four keep `MOOD_STYLE_DRIVE_ENABLED`, `TRUST_EVIDENCE_MODEL_ENABLED` and `PE
 
 - Whether the real CLI prints its usage-limit message on stdout, stderr or in the stream. All three are searched. The wording comes from strings in CLI 2.1.332.
 - How the real CLI behaves with 4 to 6 runs at once.
-- How many calls a real run makes now. The only real figure, 4.1 per turn, comes from the old harness's smoke test, which makes the full baseline about 12,300 calls and the winner comparison a second set of the same size, before retries.
+- How many calls a real run makes now, which also depends on reply speed (see above). The only real figure, 4.1 per turn, comes from the old harness's smoke test, which makes the full baseline about 12,300 calls and the winner comparison a second set of the same size, before retries.
 - Whether a real model's replies leave every appraisal readable. One unreadable reply makes its run invalid.
 
 ## Tests
@@ -113,6 +114,8 @@ Offline checks on 2026-12-01, none with a real model:
 - **Full-size trial:** the approved design (`current` and `shuffled`, 5 seeds, 5 repeats, 60 turns) at concurrency 4, with the stand-in labelling every turn `REMEMBER`. All 50 runs finished `ok` on the final code: 3,000 turns, 9,575 attempts, 0 failed, 0 invalid, 23 background calls cancelled, and Qdrant refused in all 50. Its scores are noise from a stand-in and are not reported.
 - **Trace of one 20-turn run:** one network connection attempted (Qdrant), every database inside the run's temporary folder, one other write (the run file), and no read of a persona file, biography or `.env`, though all three exist in the checkout. In a control, the same tracer did record ordinary reads there.
 - **Prompt scan:** every prompt of two 60-turn runs (`CHAT` 270, `REMEMBER` 183) had no mock text, home path, owner name or email address. The same scan found all 60 appraisal prompts in each.
+
+- **On the Linux machine for the full run (D-084), same day, at `9b4bb58b`:** the harness and doc-drift tests passed (54 of 54). All four command blocks above then ran in order with the stand-in, changing only the data folders and the CLI path: the smoke test (2 runs, 74 turns), both full sets (100 runs, 6,000 turns, all `ok`, 0 failed attempts) and `summarize`. The refusing `claude` stand-in first on `PATH` logged no call. Its verdicts are noise and are not reported. Against the 50-run Mac trial, all 3,000 mood changes of the `current` and `shuffled` arms were identical, while calls differed (13,521 against 9,575) because of the reflection count above.
 
 `backend/tests/test_slice4_baseline.py` runs the real `ClaudeCodeClient` against [`tests/fixtures/fake_claude_cli.py`](../../../../../backend/tests/fixtures/fake_claude_cli.py) and, for the end-to-end cases, starts the real harness processes. No test calls a model.
 

@@ -647,7 +647,7 @@ Read-only check on 2026-12-01: Ubuntu 24.04, 12 cores, 15 GiB memory (13 GiB ava
 ---
 
 ## D-084: How to set up home-gpu for the slice 4 run
-**Status:** OPEN · **Resolve by:** before anything is installed there · **Blocking:** yes for a run on home-gpu
+**Status:** RESOLVED for steps 1 to 4 (2026-12-01, Aniket: "Approve steps 1–3"; for the smoke test, "Home GPU computer"). Step 5 still needs its own approval · **Blocking:** no
 
 Proposed, in order. No `sudo`, and no new services.
 
@@ -658,3 +658,5 @@ Proposed, in order. No `sudo`, and no new services.
 5. The full run, with its own approval: in a session that survives an SSH disconnect, after checking that the machine will not suspend. Copy the run files back to the research-data archive, then sign Claude Code out there.
 
 **Recommendation:** approve 1 to 4. Moving machines does not reduce Claude usage: calls count against the limits of whichever account is signed in. A signed-in CLI leaves a credential on that machine, which anyone with access to that login could use, hence the sign-out in step 5.
+
+**Done 2026-12-01.** `/data` was not writable without admin access. Asked where to set up, Aniket answered "use admin access i approve". Admin access was used for one thing: creating `/data/slice4` and giving it to the login account. Any other use needs a new approval. Steps 1 and 3 are done: the repository is at `9b4bb58b` there, and the results are in `results/slice-04/baseline/HARNESS.md`. Step 2: Claude Code 2.1.332 is installed in the home folder from Anthropic's installer, read before it ran, with auto-update turned off in its settings (the program contains that setting's name; its effect was not observed). It is not signed in. Step 4 starts after Aniket signs in and gives the word (D-082).

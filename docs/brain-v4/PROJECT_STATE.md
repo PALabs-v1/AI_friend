@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 smoke test waits for Aniket's word to start (D-082); home-gpu setup waits on D-084; the full run needs its own go-ahead (D-075); other work without a model is not blocked
+blocked_on: slice 4 smoke test on home-gpu waits for Aniket to sign in there and give the word (D-082, D-084); the full run needs its own go-ahead (D-075); other work without a model is not blocked
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-01
@@ -118,3 +118,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | Preserved the uncommitted slice 4 baseline harness on `main` (four files byte-identical; the JSON gained a final newline), and reviewed it offline with a fake model (no model call). Verdict: do not run yet; seven blockers, including whole runs lost on memory-write turns and failed appraisals counted as completed. Opened D-077 to D-079. The old worktree was not changed. |
 | 2026-12-01 | claude | 04 | Aniket: "use your recommendations and fix the harness" (D-077 to D-079 resolved as recommended). Fixed the review's B1 to B7, M1 to M3, m1, m2, plus two faults found while fixing (a run reached for the local Qdrant; run files were not checked against the manifest). The approved design completed offline with a stand-in CLI on the final code: 50 runs, 3,000 turns, no failed or invalid run. A critic pass was started and stopped at Aniket's request before it reported, so the fix has no independent verdict. Raised the regression gate's CI limit from 10 to 20 minutes (three earlier runs were cancelled at it). Opened D-080 for my own harness choices. No real model call and no GPU. See `results/slice-04/baseline/HARNESS.md`. |
 | 2026-12-01 | claude | 04 | Aniket kept the baseline on Opus only (D-081), kept all eight harness choices (D-080), approved the smoke test to start on his word (D-082) and gave home-gpu back for the slice 4 full run (D-083). Read-only check there: idle, no Claude Code, no checkout; nothing installed. Setup plan open as D-084. No model call and no GPU work. |
+| 2026-12-01 | claude | 04 | Set up home-gpu for slice 4 (D-084 steps 1 to 3): cloned at `9b4bb58b`, installed Claude Code 2.1.332 without signing in, 54 harness and doc tests passed, and every how-to command ran with the stand-in (100 full-design runs ok). Found that the reflection count depends on reply speed; mood changes matched the Mac on all 3,000 compared turns. Harness commits passed all CI checks. No real model call and no GPU work. |
