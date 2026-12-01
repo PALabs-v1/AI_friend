@@ -1,0 +1,77 @@
+{
+  "smoke_10_turns": {
+    "arm": "current",
+    "seed": 1000,
+    "repeat": 0,
+    "turns_replayed": 10,
+    "wall_seconds": 92.68,
+    "model_calls": 41,
+    "failed_calls": 6,
+    "calls_per_turn": 4.1,
+    "seconds_per_turn": 9.27,
+    "mean_call_seconds": 4.88,
+    "calls_by_role_kind_failed": {
+      "COMPRESSION|generate|failed=False": 3,
+      "EVALUATION|generate|failed=False": 4,
+      "INTERPRETATION|generate|failed=False": 21,
+      "INTERPRETATION|generate|failed=True": 3,
+      "REALIZATION|generate_stream|failed=False": 7,
+      "REALIZATION|generate_stream|failed=True": 3
+    },
+    "system2_incomplete_turns": 0,
+    "model_requested": "claude-opus-5-5",
+    "temperature": "not_settable_cli_default"
+  },
+  "smoke_6_turns_with_failure_replay": {
+    "arm": "current",
+    "seed": 1000,
+    "repeat": 0,
+    "turns_replayed": 6,
+    "wall_seconds": 58.25,
+    "model_calls": 25,
+    "failed_calls": 3,
+    "calls_per_turn": 4.17,
+    "seconds_per_turn": 9.71,
+    "mean_call_seconds": 4.65,
+    "calls_by_role_kind_failed": {
+      "COMPRESSION|generate|failed=False": 2,
+      "EVALUATION|generate|failed=False": 1,
+      "EVALUATION|generate|failed=True": 1,
+      "INTERPRETATION|generate|failed=False": 13,
+      "INTERPRETATION|generate|failed=True": 2,
+      "REALIZATION|generate_stream|failed=False": 6
+    },
+    "system2_incomplete_turns": 0,
+    "model_requested": "claude-opus-5-5",
+    "temperature": "not_settable_cli_default"
+  },
+  "first_attempt_wrong_model_routing": {
+    "model_calls": 44,
+    "failed_calls": 44,
+    "cause": "pipeline roles pass Ollama model names (llama3.2:3b); the CLI exits 1. Fixed in the harness wrapper by pinning every role to claude-opus-5-5. No usable data from that attempt."
+  },
+  "replayed_failure_cause": "Replaying 3 failed prompts through the CLI: 2 succeeded; the third exited 1 with stdout 'API Error: Unable to connect to API: Self-signed certificate detected (SELF_SIGNED_CERT_IN_CHAIN)'. Intermittent transport failure of the CLI, not a prompt problem. The client discards stdout on a nonzero exit, so the reason never reaches the logs.",
+  "provenance_probe": {
+    "model_requested": "claude-opus-5-5",
+    "returncode": 0,
+    "model_reported": [
+      "claude-haiku-5-5",
+      "claude-opus-5-5"
+    ],
+    "is_error": false,
+    "cli_version": "2.1.312 (Claude Code)",
+    "probe_seconds": 3.07,
+    "note": "provenance probe, not an experiment call; not counted in call totals"
+  },
+  "projection": {
+    "runs": 50,
+    "turns_per_run": 60,
+    "calls_per_turn_observed": 4.1,
+    "calls_projected": 12300,
+    "seconds_per_turn_observed": 9.5,
+    "wall_hours_sequential": 7.9,
+    "cap_calls": 600,
+    "cap_hours": 3,
+    "verdict": "over both caps; full run not started"
+  }
+}

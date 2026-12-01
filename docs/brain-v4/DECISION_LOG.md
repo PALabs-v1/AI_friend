@@ -579,3 +579,24 @@ Aniket: "approve resuming, and record temporal memory wiring in slices 7 and 8".
 Slice 7 builds the belief writer and slice 8 enforces supersession at read, as the approved slice plan, D-023 and D-059 describe. This replaces D-042's instruction to wire the store inside slices 4 and 5, which are the affect and trust fixes. The rest of D-042 stands: the evidence package correction, and measuring the effect against the slice 2a harness.
 
 State at `590c653d`: D-042's wiring was never done. `core.py` constructs `TemporalMemoryStore` and passes it to the pipeline; `pipeline.py:111` stores the reference and nothing in `backend/app` reads it. A search of `backend/app` and `backend/main.py` found no call to the store's nine public methods outside its own module. Claim #3's runtime check (a grep for calls on the pipeline's reference) was rerun and passed, and the 15 tests in `tests/test_memory_truth.py` pass. This is code search, not a trace of a live turn.
+
+---
+
+## D-077: Which settings the slice 4 baseline runs with
+**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+
+The harness reads whatever `.env` it finds. From `main`, 16 of 147 settings differ from code defaults, including model intent classification (off locally, on by default). The smoke test ran where no `.env` existed. Alternatives: (a) pin code defaults and ignore `.env`; (b) pin a written list of values copied from the local `.env`; (c) leave it unpinned, which makes the run depend on the folder it starts in. **Recommendation:** (a). Evidence: `results/slice-04/baseline/REVIEW.md` B1 and B7.
+
+---
+
+## D-078: How memory writes work during the slice 4 baseline
+**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+
+The harness points embeddings at a closed port, so any turn labelled `REMEMBER` fails and the whole run keeps no turns. Alternatives: (a) a fixed offline stand-in embedder inside the harness: repeatable and needs no service, but retrieval differs from a real embedder; (b) the real local Ollama embedder: closer to the product, adds a service the run depends on; (c) skip memory writes in the harness: changes the system under test. **Recommendation:** (a). Evidence: review B1.
+
+---
+
+## D-079: Whether `main` with flags off counts as the slice 4 `current` arm
+**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for that run
+
+`prereg/slice-04.md` defines `current` as `main` at `a40f9edc` and asks for the baseline before any code change. Slice 4 code has since landed behind a flag, so the order cannot be met literally. Offline, with a fake model on code defaults, per-turn mood change differed on 0 of 360 turns between the two versions (six completed runs). Alternatives: (a) run `main` with every slice flag off and asserted, recording that limit; (b) run an export of `a40f9edc`, which needs a one-line harness change for the missing flag. **Recommendation:** (a).

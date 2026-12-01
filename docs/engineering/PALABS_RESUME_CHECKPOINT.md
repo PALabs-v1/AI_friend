@@ -126,7 +126,10 @@ Progress on 2026-12-01: step 1 is done (D-075). Steps 2 and 3 were run at
 `590c653d`; no claim is stale or disputed. The repo-intel gate is **closed**:
 14 files changed by the CI repair and these records have no read and review
 receipts at their current contents, and none were written. Step 4 is done
-(D-076). Step 5 is next and still needs the separate go-ahead.
+(D-076). Step 5 is next and still needs the separate go-ahead. Before it: the
+slice 4 harness is now on `main`, but its
+[review](../brain-v4/results/slice-04/baseline/REVIEW.md) says not to run it
+yet; D-077 to D-079 are open. The old worktree copy was left in place.
 
 1. Done: Aniket's explicit approval (D-075).
 2. Read this checkpoint, `PROJECT_STATE.md`, `DECISION_LOG.md`, the slice
