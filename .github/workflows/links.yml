@@ -22,5 +22,8 @@ jobs:
           # are not filesystem paths Lychee can resolve from source Markdown.
           # Keep checking every other Markdown file while excluding this
           # generated-route source tree from the local-file pass.
-          args: --verbose --no-progress --max-retries 3 --retry-wait-time 2 --timeout 20 --accept 200,203,403,429 --exclude "https://doi.org/.*" --exclude "https://unitree.com/.*" --exclude "https://tesla.com/.*" --exclude "https://saifmohammad.com/.*" --exclude "http://localhost.*" --exclude-path .agent --exclude-path .agents --exclude-path .claude --exclude-path .gemini --exclude-path .github/skills --exclude-path _archive --exclude-path orchestration/archive '*.md' '**/*.md'
+          # The one christofflab.ca PDF is excluded by exact URL: the site
+          # serves a browser-verification page to automated clients (CI got
+          # 404). Its citation also carries a DOI link.
+          args: --verbose --no-progress --max-retries 3 --retry-wait-time 2 --timeout 20 --accept 200,203,403,429 --exclude "https://doi.org/.*" --exclude "https://unitree.com/.*" --exclude "https://tesla.com/.*" --exclude "https://saifmohammad.com/.*" --exclude "^https://www\.christofflab\.ca/wp-content/uploads/2017/10/Christoff2016-NRN\.pdf$" --exclude "http://localhost.*" --exclude-path .agent --exclude-path .agents --exclude-path .claude --exclude-path .gemini --exclude-path .github/skills --exclude-path _archive --exclude-path orchestration/archive '*.md' '**/*.md'
           fail: true

@@ -25,8 +25,11 @@ permissions:
 jobs:
   backend-macos:
     name: Backend Lint + Tests (macOS)
-    runs-on: macos-14
-    timeout-minutes: 20
+    # macos-14 is retired: jobs asking for it are cancelled before they start.
+    runs-on: macos-15
+    # The test step alone took 997s on 2026-10-30 and the 20 minute limit
+    # cancelled that run. Setup adds about 4 minutes.
+    timeout-minutes: 35
 
     steps:
       - uses: actions/checkout@v4
