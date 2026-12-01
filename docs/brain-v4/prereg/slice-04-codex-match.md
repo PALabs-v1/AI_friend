@@ -44,3 +44,11 @@ A pass is a screen on 74 turns of one arm. It does not show that the two models 
 ## Isolation checks before run C
 
 The Codex CLI is an agent. Before run C, checks must show that its calls from this harness cannot run commands or use tools, and load no user settings, rules or instruction files. If they cannot be shown, run C does not start.
+
+## Addendum, 2026-12-01 (D-088): who decides
+
+Added after the Codex run had started, before the comparison was run and before anyone looked at a per-turn mood change from O1, O2 or C. The Codex run's statuses, call counts and timings had been seen. Aniket had said they prefer `gpt-6-luna` for its remaining usage limit.
+
+- **Unchanged:** the runs compared, the measures, both thresholds, the validity rule and the script.
+- **Changed:** PASS or FAIL no longer picks the model by itself. Aniket reads the report and decides.
+- **Reporting (added by Claude):** the report gives the script's PASS or FAIL as printed. If `gpt-6-luna` is used after a FAIL, the data set's write-up says that it failed this screen.

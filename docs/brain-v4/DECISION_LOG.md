@@ -687,3 +687,12 @@ Chosen next: match rule "Within Opus's own spread", written down in `prereg/slic
 Some app calls, including the measured appraisal, send no system prompt. Claude Code then uses its own agent instructions. For the D-086 trial Codex does the same with its own, and all its tools, the user settings and instruction files stay off. The alternative was one short neutral line for Codex only. Chosen before any Codex model call.
 
 **Second Opus run for D-086, 2026-12-01:** it stopped at the first real usage-limit message, was resumed after the reset, and ended with 2 of 2 runs `ok`.
+
+---
+
+## D-088: Aniket decides the slice 4 model after reading the comparison
+**Status:** RESOLVED for how to decide (2026-12-01, Aniket: "compare then report i will decide"). The model itself is not chosen yet · **Blocking:** yes for the full run
+
+While the Codex run of D-086 was going, Aniket wrote: "i think we can prefer luna and use luna only as it has a lot of limit left more than enough than opus". The remaining limit is Aniket's statement; it was not measured here. D-086's rule would keep the baseline on Opus if Luna failed the match check, so Aniket was asked what the check should now do and chose to run it, read the report and then decide. This replaces the automatic outcome in D-086. For the full run Aniket chose "Ask me after the test": no full run on either model is approved.
+
+When this was chosen, the Codex run's statuses, call counts and timings had been seen. No per-turn mood change from either Opus run or from the Codex run had been looked at.
