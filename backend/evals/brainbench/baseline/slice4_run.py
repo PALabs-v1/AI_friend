@@ -164,12 +164,14 @@ async def run_once(args: argparse.Namespace) -> dict[str, Any]:
         turns, annotations = turns[: args.max_turns], annotations[: args.max_turns]
 
     delays = tuple(float(d) for d in args.retry_delays.split(","))
+    model = design.PROVIDER_MODELS[args.provider]
     client = GuardedClient(
-        design.MODEL,
+        model,
         {"arm": args.arm, "seed": args.seed, "repeat": args.repeat},
         executable=args.cli_executable,
         timeout=args.call_timeout,
         retry_delays=delays,
+        provider=args.provider,
     )
     # The suite waits this long for a turn's appraisal, so it must cover every
     # attempt of one call.
@@ -185,7 +187,8 @@ async def run_once(args: argparse.Namespace) -> dict[str, Any]:
         "code_revision": args.code_revision,
         "cli_version": args.cli_version,
         "embedder": design.EMBEDDER_ID,
-        "model_requested": design.MODEL,
+        "provider": args.provider,
+        "model_requested": model,
         "started_utc": datetime.now(UTC).isoformat(),
     }
     outcomes, error = [], None
@@ -282,6 +285,9 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--progress-file")
     ap.add_argument("--code-revision", default="unknown")
     ap.add_argument("--cli-version", default="unknown")
+    ap.add_argument(
+        "--provider", default="claude", choices=sorted(design.PROVIDER_MODELS)
+    )
     ap.add_argument("--cli-executable", default="claude")
     ap.add_argument("--call-timeout", type=float, default=120.0)
     ap.add_argument("--retry-delays", default="2,5")

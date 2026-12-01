@@ -16,6 +16,7 @@ import sys
 APPRAISAL = "deep appraisal dimensions"
 CLASSIFY = "Classify into:"
 LIMIT = "You've hit your session limit · resets 3pm"
+GARBAGE = "I would rather not give numbers."
 
 
 def _take(control: str, index: int, times) -> bool:
@@ -41,6 +42,26 @@ def _emit_stream(text: str) -> None:
         },
     }
     print(json.dumps(event), flush=True)
+
+
+def reply_text(prompt: str, kind: str, config: dict) -> str:
+    """The stand-in model's answer; `fake_codex_cli.py` gives the same one."""
+    if kind == "appraisal":
+        value = int(hashlib.sha256(prompt.encode()).hexdigest(), 16) % 200 - 100
+        return json.dumps(
+            {"goal_congruence": value / 100, "norm_alignment": 1.0, "expectedness": 0.5}
+        )
+    if kind == "classify":
+        return json.dumps(
+            {
+                "intent": config.get("intent", "CHAT"),
+                "goal": "ENGAGE",
+                "inferred_valence": 0.0,
+                "inferred_arousal": 0.5,
+                "implied_goals": [],
+            }
+        )
+    return "okay."
 
 
 def main() -> int:
@@ -93,25 +114,7 @@ def main() -> int:
         print(json.dumps({"type": "result", "is_error": True, "result": LIMIT}))
         return 1
 
-    if mode == "garbage":
-        reply = "I would rather not give numbers."
-    elif kind == "appraisal":
-        value = int(hashlib.sha256(prompt.encode()).hexdigest(), 16) % 200 - 100
-        reply = json.dumps(
-            {"goal_congruence": value / 100, "norm_alignment": 1.0, "expectedness": 0.5}
-        )
-    elif kind == "classify":
-        reply = json.dumps(
-            {
-                "intent": config.get("intent", "CHAT"),
-                "goal": "ENGAGE",
-                "inferred_valence": 0.0,
-                "inferred_arousal": 0.5,
-                "implied_goals": [],
-            }
-        )
-    else:
-        reply = "okay."
+    reply = GARBAGE if mode == "garbage" else reply_text(prompt, kind, config)
     if streaming:
         _emit_stream(reply)
     else:

@@ -73,7 +73,7 @@ The harness refuses to add runs to a folder when the design, code, settings, mod
 - **No local personal files.** The persona-file and biography lookups return nothing.
 - **Stand-in embedder (D-078).** Words are hashed into a unit vector. No embedding service is needed.
 - **No network.** The run process refuses every IP connection; only the CLI child talks to the model. Each run file lists what was refused under `blocked_connections`. On this code that is Qdrant at `127.0.0.1:6333`, which the memory store reaches for while it is built. So a run neither reads nor writes a service running on your machine, and behaves the same whether or not one is up. This covers Python sockets, not a native library that opens its own.
-- **One model.** Every call goes to `claude-opus-5-5` through the local CLI, whatever name the pipeline asks for. Each `run` command first makes one probe call and refuses if the CLI does not report that model.
+- **One model.** Every call goes to one model through its local CLI, whatever name the pipeline asks for: `claude-opus-5-5` by default, or `gpt-6-luna` with `--provider codex` (D-086). Each `run` command first makes one probe call. For Claude it refuses unless the CLI reports that model. Codex reports no model name, so its probe only shows that the call worked.
 - **Counted retries (D-055).** At most 2, after 2 s and 5 s. Every attempt is recorded. A cancelled call is recorded as cancelled, not failed.
 - **Invalid runs (D-055).** A run is `invalid`, and not scored, if on any turn the semantic appraisal never applied a reading. The reason is recorded per turn: it did not run, it was cancelled, the call failed every attempt, or the reply could not be read. The suite's own `system2_completed` flag is kept for reference only.
 - **Scoring.** A repeat is pooled only if all five seeds are `ok`. Left-out repeats, invalid runs, archived runs, retries and failed attempts are listed. `spent_including_archived` also counts runs that were later repeated; use it for the retry count D-055 asks you to report. A run killed before it wrote its calls adds only its last reported attempt count. The pass rule is D-048 and D-050.
@@ -119,9 +119,23 @@ At this rate a 3,000-turn set takes about 6.6 hours one run at a time, or about 
 Seen in the run logs and expected: the mock graph errors above; 74 `workspace_session_id was not supplied` warnings; the product's reply check rejecting replies that claim memories or details it was not given, which adds reply calls; and one `RuntimeError: Event loop is closed` per run, printed while the process exits after the run finished. No harness process was left behind. The scores are not a result: this is not the approved design.
 
 
+**Second run and the first real usage limit.** The same command ran again the same day, for the match rule in [`prereg/slice-04-codex-match.md`](../../../prereg/slice-04-codex-match.md). It stopped after seed 1000 and 2 calls of seed 1001 with the usage-limit message above (exit code 75). After the reset, the same command kept the finished run (its file's hash was unchanged), archived the stopped one and ran seed 1001 again. Both runs ended `ok`.
+
+
+## What each CLI sends the model
+
+Recorded on 2026-12-01 by pointing each CLI at a stand-in server on the same machine, with a fake key (Claude Code 2.1.332) or no sign-in (Codex 0.167.1). No model was called. A signed-in CLI may add text these recordings do not show.
+
+**Claude Code, as this harness calls it:** no tools. For a call with no system prompt from the app, which includes the measured appraisal, it sends its own agent instructions (a one-line identity and about 6,900 characters) and a note of about 900 characters about the working folder, platform and shell. An app system prompt replaces the long block; the identity line and the note remain. So the Opus runs measure Opus under Claude Code's defaults, not Opus alone.
+
+**Codex, left at its defaults:** tool groups for running code and for sub-agents, about 18,000 characters of agent instructions, its skill and sub-agent text, and planted test text from the user settings and from instruction files in both the home and working folders.
+
+**Codex, as this harness calls it** ([`slice4_codex.py`](../../../../../backend/evals/brainbench/baseline/slice4_codex.py)): no tools. A call with an app system prompt sends that text in place of Codex's own instructions. A call without one sends Codex's own instructions, as Claude Code does with its own (D-087). The user settings and the working folder's instruction file were left out. **An `AGENTS.md` in the Codex home folder is still sent**, so the harness refuses to start, and stops a run, if one exists. It also requires a ChatGPT sign-in, removes API key variables, and stops the run if a reply ever contains a tool, command or file item.
+
+
 ## Not verified
 
-- Whether the real CLI prints its usage-limit message on stdout, stderr or in the stream. All three are searched. The wording comes from strings in CLI 2.1.332.
+- Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
 - How the real CLI behaves with 4 to 6 runs at once.
 - How many calls a full run will make. The smoke test made 4.49 per turn, which is about 13,500 for the baseline (`current` and `shuffled`) and the same again for the winner comparison, before retries. The number depends on reply speed (see above), so running several runs at once may change it.
 - How often a real model's appraisal cannot be read. The smoke test saw none in 74 turns, which still allows a rate of up to about 4% per turn (95% bound). One unreadable reply makes its run invalid, and at 0.1% per turn about 3 of 50 runs would be expected to be invalid. A repeat with an invalid run is left out, so the baseline gives no verdict until those runs are repeated with `--rerun-invalid`.

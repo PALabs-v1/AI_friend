@@ -1,5 +1,6 @@
-"""The model client a slice 4 run uses: the real `ClaudeCodeClient`, plus
-counted retries (D-055) and a hard stop on a usage limit (D-054).
+"""The model client a slice 4 run uses: the real `ClaudeCodeClient`, or the
+harness's `CodexClient` (D-086), plus counted retries (D-055) and a hard stop on
+a usage limit (D-054).
 
 The product client is not changed. It returns a fixed error text on failure
 and drops the CLI's output, so this module reads that output through the
@@ -21,9 +22,14 @@ from typing import Any
 
 from app.llm.claude_code_client import ClaudeCodeClient
 
-# The two texts `ClaudeCodeClient` returns instead of raising.
-GENERATE_ERROR = "Error generating response."
-STREAM_ERROR = "I'm having trouble thinking right now..."
+# `GENERATE_ERROR` and `STREAM_ERROR` are the two texts both clients return
+# instead of raising.
+from evals.brainbench.baseline.slice4_codex import (
+    GENERATE_ERROR,
+    STREAM_ERROR,
+    CodexClient,
+)
+
 MAX_RETRIES = 2
 # Backstop for a failure whose text LIMIT_RE does not know: this many calls
 # in a row that fail every attempt stop the run.
@@ -37,6 +43,7 @@ _LIMIT_WORDS = (
     r"|(?:usage|session|weekly|spend|credit|budget|fast|fable) limit reached"
     r"|reached your (?:[\w-]+ )?usage limits?"
     r"|credit balance (?:is )?too low"
+    r"|quota exceeded"  # Codex CLI 0.167.1
 )
 # Applied to the output of a failed call.
 LIMIT_RE = re.compile(_LIMIT_WORDS, re.IGNORECASE)
@@ -151,8 +158,10 @@ class GuardedClient:
         executable: str,
         timeout: float,
         retry_delays: tuple[float, ...] = (2.0, 5.0),
+        provider: str = "claude",
     ) -> None:
-        self.inner = ClaudeCodeClient(
+        build = {"claude": ClaudeCodeClient, "codex": CodexClient}[provider]
+        self.inner = build(
             model=model, executable=executable, timeout=timeout, popen=_capturing_popen
         )
         self.tag = tag
@@ -227,6 +236,10 @@ class GuardedClient:
                 or not text.strip()
                 or (bool(chunks) and chunks[-1] == sentinel)
             )
+            breach = getattr(self.inner, "breach", None)
+            usage = getattr(self.inner, "last_usage", None)
+            if usage and not failed:
+                record["usage"] = usage
             output = capture.text() if failed else ""
             capture.close()
             limit = (failed and LIMIT_RE.search(f"{output}\n{text}")) or (
@@ -245,6 +258,9 @@ class GuardedClient:
                 record["failed_prompt"] = prompt
                 record["failed_system"] = system
             self.calls.append(record)
+            if breach:  # never retry, and never use what such a call returned
+                self._stop("isolation_breach", breach)
+                return None
             if limit:
                 self._stop("usage_limit", output or text)
                 return None

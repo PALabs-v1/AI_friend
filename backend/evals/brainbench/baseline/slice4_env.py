@@ -19,6 +19,11 @@ from evals.lifesim.personas import PANEL
 
 # The approved design (prereg/slice-04.md, slice-04-seeds.md, D-048, D-054).
 MODEL = "claude-opus-5-5"
+# The model each provider serves. Claude is the approved baseline; Codex is the
+# D-086 trial. One data set uses one of them throughout.
+PROVIDER_MODELS = {"claude": MODEL, "codex": "gpt-6-luna"}
+# Not settings of the app, but a CLI would bill an API account if it saw them.
+KEY_VARIABLES = frozenset({"OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY"})
 DEFAULT_SEEDS = (1000, 1001, 1002, 1003, 1004)
 DESIGN_TURNS = 60
 DESIGN_REPEATS = 5
@@ -98,7 +103,7 @@ def pinned_env(
     local CLI needs them to start and sign in.
     """
     source = dict(os.environ if base is None else base)
-    names = setting_names()
+    names = setting_names() | KEY_VARIABLES
     env = {k: v for k, v in source.items() if k.upper() not in names}
     env["AI_FRIEND_ENV_PATH"] = str(empty_env_file)
     for flag, value in ARM_FLAGS[arm].items():

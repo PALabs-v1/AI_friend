@@ -678,3 +678,12 @@ Each invalid run is run once more from the start. The old file is kept and every
 Asked to approve the Opus full run, Aniket answered: "try the harness with codex and gpt 6 luna, if both are identical then we will use codex it will save the limits". The Opus full run is therefore not approved. This reopens D-081 for the trial.
 
 Chosen next: match rule "Within Opus's own spread", written down in `prereg/slice-04-codex-match.md` before any Codex output; it needs one more Opus run on the same 74 turns (about 330 calls). Trial on home-gpu ("Home GPU, approved"): install Codex there, Aniket signs in, at most 10 short Codex calls to check isolation, then the 74-turn run of about 300 Codex calls, which starts only if those checks pass. No full run on either model is approved.
+
+---
+
+## D-087: Codex keeps its own default instructions when the app sends none
+**Status:** RESOLVED (2026-12-01, Aniket: "Codex's own default") · **Blocking:** no
+
+Some app calls, including the measured appraisal, send no system prompt. Claude Code then uses its own agent instructions. For the D-086 trial Codex does the same with its own, and all its tools, the user settings and instruction files stay off. The alternative was one short neutral line for Codex only. Chosen before any Codex model call.
+
+**Second Opus run for D-086, 2026-12-01:** it stopped at the first real usage-limit message, was resumed after the reset, and ended with 2 of 2 runs `ok`.

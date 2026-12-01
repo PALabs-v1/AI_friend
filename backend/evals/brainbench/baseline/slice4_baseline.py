@@ -31,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from evals.brainbench.baseline import slice4_codex
 from evals.brainbench.baseline import slice4_env as design
 from evals.brainbench.baseline.slice4_client import LIMIT_RE
 from evals.brainbench.baseline.slice4_run import EXIT_STOPPED
@@ -150,6 +151,45 @@ def provenance_probe(executable: str, env: dict[str, str]) -> dict[str, Any]:
         "time_utc": datetime.now(UTC).isoformat(),
         "cli_version": version,
         "models_reported": reported,
+    }
+
+
+def codex_probe(executable: str, env: dict[str, str]) -> dict[str, Any]:
+    """Check the Codex setup, then make one call that must come back as a plain
+    reply. Codex does not report which model served it.
+    """
+    model = design.PROVIDER_MODELS["codex"]
+    client = slice4_codex.CodexClient(model, executable=executable, env=env)
+    try:
+        setup = slice4_codex.preflight(executable, env)
+        command = client.command()
+        proc = subprocess.run(
+            command,
+            input=slice4_codex.PROBE_PROMPT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            cwd=client._workspace() / "cwd",
+            env=env,
+            check=False,
+        )
+    except slice4_codex.CodexRefused as exc:
+        raise Refused(str(exc)) from None
+    finally:
+        client.discard()
+    events = slice4_codex.read_events(proc.stdout)
+    if events["foreign_items"]:
+        raise Refused(f"the probe reply used tools: {events['foreign_items']}")
+    if proc.returncode != 0 or events["failed"] or not events["completed"]:
+        text = f"{events['failed']}\n{proc.stdout}\n{proc.stderr}"
+        kind = "usage limit" if LIMIT_RE.search(text) else "probe failed"
+        raise Refused(f"{kind}: exit {proc.returncode}: {text.strip()[-500:]}")
+    return {
+        "time_utc": datetime.now(UTC).isoformat(),
+        "cli_version": setup["cli_version"],
+        "model_requested": model,
+        "models_reported": [],
+        "warnings": events["warnings"],
     }
 
 
@@ -347,6 +387,7 @@ class Job:
             "--progress-file", str(progress.resolve()),
             "--code-revision", self.tree,
             "--cli-version", self.cli_version,
+            "--provider", self.args.provider,
             "--cli-executable", self.args.cli_executable,
             "--call-timeout", str(self.args.call_timeout),
             "--retry-delays", self.args.retry_delays,
@@ -457,20 +498,23 @@ async def cmd_run(args: argparse.Namespace) -> int:
     if args.concurrency < 1:
         raise Refused("--concurrency must be at least 1")
 
+    args.cli_executable = args.cli_executable or args.provider
     raw = Path(args.raw)
     tree = code_tree(args.allow_dirty)
     with run_lock(raw), tempfile.TemporaryDirectory(prefix="slice4-env-") as tmp:
         empty_env = Path(tmp) / "empty.env"
         empty_env.touch()
         fingerprints = {arm: child_identity(arm, empty_env) for arm in arms}
-        probe = provenance_probe(
-            args.cli_executable, design.pinned_env(arms[0], empty_env)
-        )
+        probe_env = design.pinned_env(arms[0], empty_env)
+        if args.provider == "codex":
+            probe = codex_probe(args.cli_executable, probe_env)
+        else:
+            probe = provenance_probe(args.cli_executable, probe_env)
         identities = {
             arm: {
                 "settings_fingerprint": fingerprints[arm],
                 "code_tree": tree,
-                "model": design.MODEL,
+                "model": design.PROVIDER_MODELS[args.provider],
                 "cli_version": probe["cli_version"],
                 "embedder": design.EMBEDDER_ID,
             }
@@ -527,7 +571,10 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--progress", help="default: progress.log beside --raw")
     run.add_argument("--rerun-invalid", action="store_true")
     run.add_argument("--max-invalid-runs", type=int, default=2)
-    run.add_argument("--cli-executable", default="claude")
+    run.add_argument(
+        "--provider", default="claude", choices=sorted(design.PROVIDER_MODELS)
+    )
+    run.add_argument("--cli-executable", help="default: the provider's CLI name")
     run.add_argument("--call-timeout", type=float, default=120.0)
     run.add_argument("--retry-delays", default="2,5")
     run.add_argument(
