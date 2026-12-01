@@ -132,4 +132,4 @@ Two faults the review missed, found while fixing, also fixed and tested:
 | F1 | A run connected to Qdrant on `127.0.0.1:6333` while building its memory store. With a Qdrant running, it would have checked for the `ai_friend_memories` collection and created it if missing (from the code; no Qdrant was running to observe). | The run process refuses all IP connections. |
 | F2 | The first version of the fix guarded only the manifest. A run file from other code, copied in or left after the manifest was removed, would have been kept and pooled. | Each finished run file must match the manifest, on resume and in the summary. |
 
-What is still open is listed in [`HARNESS.md`](HARNESS.md#not-verified). Before a full run: the real smoke test there, with Aniket's go-ahead, and D-080.
+What is still open is listed in [`HARNESS.md`](HARNESS.md#not-verified). Before a full run: the real smoke test there (approved, D-082, to start on Aniket's word). D-080 is resolved.

@@ -45,8 +45,9 @@ and GPU work still need a separate go-ahead. The slice rows above are the
 2026-11-30 snapshot. Also on 2026-12-01 the slice 4 baseline harness was
 copied to `main` and reviewed. The same day, D-077 to D-079 were resolved as
 recommended and the harness was fixed and checked offline. No real model has
-run it; a smoke test and the full run need Aniket's go-ahead, and D-080 is
-open. See [how to run it](results/slice-04/baseline/HARNESS.md) and the
+run it; the smoke test is approved to start on Aniket's word (D-082), and the
+full run needs its own go-ahead. D-080 is resolved. home-gpu is free for that
+run (D-083); its setup is open (D-084). See [how to run it](results/slice-04/baseline/HARNESS.md) and the
 [review](results/slice-04/baseline/REVIEW.md). This updates the
 uncommitted-harness note below.
 

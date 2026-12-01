@@ -604,7 +604,7 @@ The harness points embeddings at a closed port, so any turn labelled `REMEMBER` 
 ---
 
 ## D-080: Choices Claude made while fixing the slice 4 harness
-**Status:** OPEN · **Resolve by:** before the first slice 4 model call · **Blocking:** yes for the full run
+**Status:** RESOLVED (2026-12-01, Aniket: all eight kept as built. Item 1: "Invalidate the run"; items 2 to 8: "Keep all seven") · **Blocking:** no
 
 D-054, D-055 and D-077 to D-079 do not settle these. They are built as follows.
 
@@ -627,3 +627,34 @@ D-054, D-055 and D-077 to D-079 do not settle these. They are built as follows.
 Aniket asked whether Codex and Antigravity (`agy`) could also serve the model calls. Both are installed on the Mac; no client for either was found in the backend or scripts. One data set cannot mix models, because a change in the score could then come from the mix. Options: (A) Opus only; (B) replace Opus with one other model; (C) add a complete data set for each extra model. **Chosen: (A).**
 
 The baseline stays on `claude-opus-5-5` through the local Claude Code CLI (D-054), and no Codex or `agy` client is built. A data set on a second model can be proposed later as a new decision. This does not resolve D-080, and it approves no model run (D-075) and no home GPU use (D-036).
+
+---
+
+## D-082: The real smoke test is approved, to start on Aniket's word
+**Status:** RESOLVED (2026-12-01, Aniket: "Approve, wait for me") · **Blocking:** no
+
+Approved: the smoke test in `results/slice-04/baseline/HARNESS.md` (2 runs of 37 turns, about 300 Opus calls at the old rate plus one probe call), one run at a time. It starts only when Aniket says so; he was asked in terms of waiting for his Mac to cool down. It does not approve the full run.
+
+---
+
+## D-083: home-gpu is free again, for the slice 4 full run
+**Status:** RESOLVED (2026-12-01, Aniket: "Free: use for full run") · **Blocking:** no
+
+This replaces D-036 for this use only: Claude checks the machine, plans the full run there, and asks again before setting anything up. It does not approve the full run, the size sweep (D-035) or the Brain V3 run owed under D-010. The Opus baseline does not use the GPU; the machine only hosts the harness.
+
+Read-only check on 2026-12-01: Ubuntu 24.04, 12 cores, 15 GiB memory (13 GiB available), idle (load 0.01, GPU at 0% with no compute process), 30 GB free on `/data` and 20 GB on `/`. Present: Python 3.12.3 with `venv`, Git, Rust 1.98.0. Not found: Claude Code, Node, `uv`, `maturin`. No checkout of this repository in the places searched. The Anthropic, GitHub and PyPI hosts answered a plain request; no model call was made and nothing was installed or started.
+
+---
+
+## D-084: How to set up home-gpu for the slice 4 run
+**Status:** OPEN · **Resolve by:** before anything is installed there · **Blocking:** yes for a run on home-gpu
+
+Proposed, in order. No `sudo`, and no new services.
+
+1. Clone this public repository under `/data/slice4/` at a pushed commit. Make a Python 3.12 environment there with the packages CI installs, and build `cognitive-rust` as CI does.
+2. Install Claude Code in the user's home folder, at the Mac's version (2.1.332) if the installer offers it, because the usage-limit wording was taken from that version. Turn auto-update off, since a version change blocks resume. Aniket signs in himself; Claude never handles the code or token.
+3. With the stand-in CLI only: run the harness tests and a full-size offline trial there.
+4. Run the smoke test there instead of on the Mac, so that it tests the machine and CLI the full run will use. This changes D-082's setting, so it needs Aniket's yes.
+5. The full run, with its own approval: in a session that survives an SSH disconnect, after checking that the machine will not suspend. Copy the run files back to the research-data archive, then sign Claude Code out there.
+
+**Recommendation:** approve 1 to 4. Moving machines does not reduce Claude usage: calls count against the limits of whichever account is signed in. A signed-in CLI leaves a credential on that machine, which anyone with access to that login could use, hence the sign-out in step 5.

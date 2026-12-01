@@ -130,8 +130,9 @@ receipts at their current contents, and none were written. Step 4 is done
 harness is on `main`; its [review](../brain-v4/results/slice-04/baseline/REVIEW.md)
 faults were fixed and checked offline on 2026-12-01 (D-077 to D-079 resolved).
 Next is the real smoke test in
-[HARNESS.md](../brain-v4/results/slice-04/baseline/HARNESS.md), then D-080
-before the full run. The old worktree copy was left in place.
+[HARNESS.md](../brain-v4/results/slice-04/baseline/HARNESS.md), approved to
+start on Aniket's word (D-082); D-080 is resolved. home-gpu is free again for
+the full run only (D-083), and its setup awaits approval (D-084). The old worktree copy was left in place.
 
 1. Done: Aniket's explicit approval (D-075).
 2. Read this checkpoint, `PROJECT_STATE.md`, `DECISION_LOG.md`, the slice
