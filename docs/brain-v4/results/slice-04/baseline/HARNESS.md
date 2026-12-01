@@ -147,10 +147,48 @@ On the Linux machine, Codex 0.167.1, before any run with it. Seven real calls of
 
 Limits. The request a signed-in Codex sends cannot be recorded; the request evidence is from a Codex with no sign-in. On calls without an app prompt, the model reads instructions that mention tools it does not have. The event check sees tools that run: a command that failed to start in the sandbox left no event. On this machine the read-only sandbox cannot start (`bwrap: loopback: Failed RTM_NEWADDR`), and the code-mode helper program is not installed, so neither kind of command could run there anyway; do not count on either elsewhere. A real call with the tools left on could not run code for that second reason, which is why the stand-in control above is the control that counts.
 
+## Codex comparison run, 2026-12-01 (D-086)
+
+On the Linux machine at `d8c245d3`, after the isolation checks: the same command as the second Opus run with `--provider codex`. `gpt-6-luna` through Codex 0.167.1, signed in through ChatGPT.
+
+| Result | Value |
+|---|---|
+| Runs | 2 of 2 `ok` (seeds 1000 and 1001, `current`, 37 turns each) |
+| Appraisals applied | 74 of 74 turns |
+| Call attempts | 334, plus the probe; 0 failed, 0 retries, no usage-limit message, no tool item |
+| Cancelled | 2 background calls, one per run, as in both Opus runs |
+| Calls per turn | 4.51: `INTERPRETATION` 185, `REALIZATION` 76, `EVALUATION` 37, `COMPRESSION` 36 |
+| Time | 16.3 minutes; 13.2 s per turn |
+| Tokens, over the 332 calls that reported them | input 1,063,466 (613,120 of them cached), output 24,016 (reasoning 6,671) |
+| Input tokens per call | 3,689 to 3,950 with no app system prompt; 906 to 1,282 with one |
+| Refused connections | Qdrant only, in both runs |
+
+At this rate a 3,000-turn set is about 13,500 calls and 11 hours one run at a time. Several at once has not been tried with Codex, and how these tokens count against the ChatGPT limit was not measured. The run logs hold the mock graph errors, as the Opus logs do.
+
+**Match check** ([rule](../../../prereg/slice-04-codex-match.md), script `slice4_compare`, both written before any Codex output): **FAIL on both parts.**
+
+| Measure | Opus against Opus | Luna against Opus | Limit |
+|---|---|---|---|
+| Gap (lower is closer) | 0.0073 | 0.0310 (4.2 times) | at most 0.0110 |
+| Agreement on direction | 85.1% | 68.9% | at least 80.1% |
+
+Description added after the verdict was known; it is not part of the rule. The baseline's headline measure was **not** computed on these runs, so that the model is not chosen by which one gives the more welcome number.
+
+| Per-turn mood changes | O1 against O2 | Luna against O1 | Luna against O2 |
+|---|---|---|---|
+| Same direction, of 74 | 63 | 51 | 51 |
+| Opposite directions (one up, one down) | 1 | 6 | 4 |
+| Correlation (Pearson) | 0.978 | 0.736 | 0.753 |
+| Rank correlation | 0.970 | 0.754 | 0.756 |
+
+The average size of a change was 0.0429 (O1), 0.0416 (O2) and 0.0448 (Luna), so the difference is mostly not one of strength. The gap was above the limit in each seed taken alone (0.027 to 0.035). What is compared is each model inside its own CLI, with that CLI's default instructions on the appraisal (D-087), so the difference cannot be split between model and CLI. `gpt-6-luna` ran once, so its agreement with itself is unknown. Nothing here says which model reads mood better.
+
+**Fault found in this run, fixed after it.** Calls that started together each built their own temporary folder, and only the last was removed, so each Codex run left one behind (the tool list and an empty folder). A shared counter could also, in principle, have given two calls with an app system prompt the same instructions file. In these runs such calls came only from the reply-writing role, and the records hold no start times, so an overlap is not ruled out by proof. Folder creation is now locked and each instructions file gets its own name. A refused model no longer leaves a folder either. Both new tests failed before the fix.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
-- How the real CLI behaves with 4 to 6 runs at once.
+- How either real CLI behaves with 4 to 6 runs at once.
 - How many calls a full run will make. The smoke test made 4.49 per turn, which is about 13,500 for the baseline (`current` and `shuffled`) and the same again for the winner comparison, before retries. The number depends on reply speed (see above), so running several runs at once may change it.
 - How often a real model's appraisal cannot be read. The smoke test saw none in 74 turns, which still allows a rate of up to about 4% per turn (95% bound). One unreadable reply makes its run invalid, and at 0.1% per turn about 3 of 50 runs would be expected to be invalid. A repeat with an invalid run is left out, so the baseline gives no verdict until those runs are repeated with `--rerun-invalid`.
 

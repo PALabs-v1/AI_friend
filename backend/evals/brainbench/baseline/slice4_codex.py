@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 from typing import Any
@@ -155,7 +156,7 @@ class CodexClient:
         self._popen = popen
         self._env = env  # None means this process's environment
         self._root: Path | None = None
-        self._calls = 0
+        self._setup = threading.Lock()  # `command` runs on worker threads
         # Set when a call showed this client is not isolated. The run must stop.
         self.breach: str | None = None
         self.last_usage: dict[str, Any] | None = None
@@ -164,34 +165,41 @@ class CodexClient:
         return dict(os.environ) if self._env is None else self._env
 
     def _workspace(self) -> Path:
-        """An empty working folder and the tool-free model list."""
-        if self._root is None:
-            root = Path(tempfile.mkdtemp(prefix="codex-client-"))
-            (root / "cwd").mkdir()
-            with tempfile.TemporaryDirectory(prefix="codex-list-") as empty_home:
-                # An empty home, so the list is the one built into this CLI.
-                listing = subprocess.run(
-                    [self.executable, "debug", "models"],
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                    env=self._environment() | {"CODEX_HOME": empty_home},
-                    check=True,
-                ).stdout
-            catalog = tool_free_catalog(listing, self.model)
-            (root / "catalog.json").write_text(json.dumps(catalog))
-            self._root = root
-        return self._root
+        """An empty working folder and the tool-free model list, made once."""
+        with self._setup:
+            if self._root is None:
+                self._root = self._new_workspace()
+            return self._root
+
+    def _new_workspace(self) -> Path:
+        with tempfile.TemporaryDirectory(prefix="codex-list-") as empty_home:
+            # An empty home, so the list is the one built into this CLI.
+            listing = subprocess.run(
+                [self.executable, "debug", "models"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=self._environment() | {"CODEX_HOME": empty_home},
+                check=True,
+            ).stdout
+        catalog = tool_free_catalog(listing, self.model)  # may refuse
+        root = Path(tempfile.mkdtemp(prefix="codex-client-"))
+        (root / "cwd").mkdir()
+        (root / "catalog.json").write_text(json.dumps(catalog))
+        return root
 
     def command(self, system: str | None = None) -> list[str]:
         root = self._workspace()
         settings = [f"model_catalog_json={json.dumps(str(root / 'catalog.json'))}"]
         settings += CONFIG
         if system:
-            self._calls += 1
-            path = root / f"instructions-{self._calls}.md"
-            path.write_text(system)
-            settings.append(f"model_instructions_file={json.dumps(str(path))}")
+            # A new name per call, so no call can overwrite another's prompt.
+            handle, path = tempfile.mkstemp(
+                prefix="instructions-", suffix=".md", dir=root
+            )
+            with os.fdopen(handle, "w") as file:
+                file.write(system)
+            settings.append(f"model_instructions_file={json.dumps(path)}")
         command = [
             self.executable,
             "exec",

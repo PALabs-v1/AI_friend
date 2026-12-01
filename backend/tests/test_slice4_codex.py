@@ -6,8 +6,10 @@ No model is called: the client runs against `tests/fixtures/fake_codex_cli.py`.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -95,6 +97,39 @@ async def test_every_call_switches_tools_settings_and_instruction_files_off(fake
     assert with_system["system"] == "APP SYSTEM TEXT"
     assert client.calls[0]["usage"] == {"input_tokens": 3, "output_tokens": 2}
     await client.inner.close()
+
+
+@pytest.fixture
+def temp_root(tmp_path, monkeypatch):
+    """A temporary folder of our own, so left-over client folders can be counted."""
+    root = tmp_path / "temp"
+    root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(root))
+    return root
+
+
+async def test_calls_that_start_together_share_one_folder_and_remove_it(
+    fake, temp_root
+):
+    # A real run's first calls overlap; each used to build its own folder, and
+    # only the last one was ever removed.
+    client = _client(fake)
+    prompts = [f"APP SYSTEM TEXT {n}" for n in range(4)]
+    await asyncio.gather(*(client.generate("hello", system=p) for p in prompts))
+    assert len(list(temp_root.glob("codex-client-*"))) == 1
+    calls = fake.calls()
+    assert sorted(c["system"] for c in calls) == prompts
+    paths = {a for c in calls for a in c["args"] if "model_instructions_file" in a}
+    assert len(paths) == len(prompts)
+    await client.inner.close()
+    assert not list(temp_root.glob("codex-client-*"))
+
+
+def test_a_refused_model_leaves_no_folder_behind(fake, temp_root):
+    client = codex.CodexClient("not-listed", executable=str(fake.executable))
+    with pytest.raises(codex.CodexRefused):
+        client.command()
+    assert not list(temp_root.glob("codex-client-*"))
 
 
 def test_a_model_the_cli_does_not_list_is_refused():

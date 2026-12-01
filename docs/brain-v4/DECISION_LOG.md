@@ -696,3 +696,5 @@ Some app calls, including the measured appraisal, send no system prompt. Claude 
 While the Codex run of D-086 was going, Aniket wrote: "i think we can prefer luna and use luna only as it has a lot of limit left more than enough than opus". The remaining limit is Aniket's statement; it was not measured here. D-086's rule would keep the baseline on Opus if Luna failed the match check, so Aniket was asked what the check should now do and chose to run it, read the report and then decide. This replaces the automatic outcome in D-086. For the full run Aniket chose "Ask me after the test": no full run on either model is approved.
 
 When this was chosen, the Codex run's statuses, call counts and timings had been seen. No per-turn mood change from either Opus run or from the Codex run had been looked at.
+
+**Comparison, 2026-12-01:** the Codex run ended with 2 of 2 runs `ok`. The match check printed **FAIL** on both parts: gap 0.0310 against a limit of 0.0110, agreement 68.9% against at least 80.1%. Details in `results/slice-04/baseline/HARNESS.md`.

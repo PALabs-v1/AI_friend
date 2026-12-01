@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 full run needs Aniket's go-ahead (D-075, D-084 step 5); the real smoke test passed on home-gpu; other work without a model is not blocked
+blocked_on: slice 4 full run needs Aniket's choice of model (D-088; gpt-6-luna failed the match check) and go-ahead (D-075, D-084 step 5); other work without a model is not blocked
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-01
@@ -120,3 +120,6 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | Aniket kept the baseline on Opus only (D-081), kept all eight harness choices (D-080), approved the smoke test to start on his word (D-082) and gave home-gpu back for the slice 4 full run (D-083). Read-only check there: idle, no Claude Code, no checkout; nothing installed. Setup plan open as D-084. No model call and no GPU work. |
 | 2026-12-01 | claude | 04 | Set up home-gpu for slice 4 (D-084 steps 1 to 3): cloned at `9b4bb58b`, installed Claude Code 2.1.332 without signing in, 54 harness and doc tests passed, and every how-to command ran with the stand-in (100 full-design runs ok). Found that the reflection count depends on reply speed; mood changes matched the Mac on all 3,000 compared turns. Harness commits passed all CI checks. No real model call and no GPU work. |
 | 2026-12-01 | claude | 04 | Real slice 4 smoke test on home-gpu, approved by Aniket (D-082): 2 of 2 runs ok, 74 of 74 appraisals applied, 332 attempts, 0 failed, 4.49 calls per turn, 9.8 minutes. No full run. Also excluded one moshi FAQ page from the link check (Aniket's choice, `b768a285`). |
+| 2026-12-01 | claude | 04 | Correction to the row above: `b768a285` broke the link check. Its edit merged two settings, so the checker stopped before checking any link. Fixed in `2fb5d7de`, with a test that fails on merged settings. |
+| 2026-12-01 | claude | 04 | Asked to approve the Opus full run, Aniket asked instead to try `gpt-6-luna` through Codex (D-086), with one rerun per invalid run (D-085) and Codex's own default instructions where the app sends none (D-087). Wrote the match rule before any Codex output, added the Codex path, ran a second Opus run (stopped at the first real usage limit, resumed, 2 of 2 ok), checked isolation with 7 real calls, then ran Codex: 2 of 2 ok, 334 attempts, 0 failed. |
+| 2026-12-01 | claude | 04 | Match check: FAIL on both parts. Before it ran, Aniket changed who decides: they read the report and choose (D-088). Fixed a temporary-folder leak the Codex run exposed. No full run is approved. |
