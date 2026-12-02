@@ -266,6 +266,17 @@ Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What 
 
 **After the first 4 Mac runs.** Turn-1 calls of the same seed, role and prompt size on both machines: input tokens identical in all 9 kinds (3,694 to 3,900 with no app system prompt, 926 with one). The simulated user's own values were identical over 60 turns for those seeds and arms. This is good evidence, not proof, that the two send the same request. The 4 runs were all `ok`: 240 of 240 turns, 1,077 attempts, 0 failed, 4 background calls cancelled, 4.49 calls per turn, 17.1 minutes per run, lost-connection notices on 13.1% of attempts, all with a reply.
 
+**Paused, 2026-12-02 (D-095).** Stopped with `SIGTERM` at 17:30:16 UTC on Aniket's request: exit code 75, no harness or Codex process left.
+
+| At the pause | Value |
+|---|---|
+| Finished runs | 36 of 50, all `ok` (12 from the Linux machine, 24 from the Mac); the 12 Linux files unchanged |
+| The 24 Mac runs | 6,485 attempts, 0 failed, 0 retries, 12 background calls cancelled, 4.5 calls per turn, median 18.1 minutes per run (longest 19.6), lost-connection notices on 6.5% of attempts |
+| Stopped runs | 4, `aborted`, to run again from turn 1; 167 attempts spent in them (last reported counts) |
+| Backup | A second copy of the data folder in the research archive, identical file for file |
+
+**To resume**, on the Mac, on the charger with the lid open: check that no harness process is running, that Codex is still signed in under the separate home folder and that the run clone is at `bef1d38a` with no changes. Do not rebuild or upgrade anything in the virtualenv the run uses until it is done; the data folder's `venv_at_pause.txt` lists what was installed. Save `job.log` under a new name, then start `full_mac.sh` detached under `caffeinate -ims`; `mac_progress.py` beside it reports progress. `full_mac.sh` now puts the Codex 0.167.1 release itself first on the path, so a Codex update does not change the version. 14 runs are left, about 3,800 calls and 1 hour 10 minutes.
+
 **Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set.
 
 ## Not verified

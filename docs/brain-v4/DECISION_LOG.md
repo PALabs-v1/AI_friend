@@ -744,3 +744,10 @@ The run was stopped with 12 of 50 runs finished. Aniket asked for the Linux mach
 **Status:** RESOLVED (2026-12-02, Aniket: "start the luna calls here on mac"; then "Finish the 38", "Separate folder") · **Blocking:** no
 
 The 38 remaining runs go to the Mac, with the same code, settings, model and Codex version, and the 12 finished runs are kept. This replaces running them on the Linux machine (D-092, D-093), which must not resume this data set. Codex runs from a separate home folder that Aniket signed in, so their own Codex files are not touched. The result is to be reported as coming from two machines. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-095: Pause the slice 4 full run on the Mac
+**Status:** RESOLVED (2026-12-02, Aniket: "pause for today") · **Blocking:** yes for the full run
+
+The run was stopped with 36 of 50 runs finished, all valid. The 4 runs in progress run again on resume. Resuming needs Aniket's word. The separate Codex sign-in on the Mac and the run's code clone stay until the full run is done. Details in `results/slice-04/baseline/HARNESS.md`.

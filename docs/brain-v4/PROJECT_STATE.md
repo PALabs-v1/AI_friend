@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 full run in progress on a Mac since 2026-12-02 (D-094), 12 of 50 runs finished at the start; see results/slice-04/baseline/HARNESS.md
+blocked_on: slice 4 full run paused at 36 of 50 runs on a Mac (D-095); resumes on Aniket's word; see results/slice-04/baseline/HARNESS.md
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-02
