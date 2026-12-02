@@ -262,7 +262,9 @@ Checked before the start, none of it with a real call:
 
 The forced-command check was repeated because the sandbox cannot start on the Linux machine and can on macOS.
 
-Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What differs from the first 12 runs: operating system, processor architecture, and possibly Python and library versions (the Linux machine was off, so they were not compared). Machine speed changes the number of reflections, which was not seen to change mood with the stand-in (see above). The request a signed-in Codex sends cannot be recorded, so that both machines send the same one is not yet shown.
+Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What differs from the first 12 runs: operating system, processor architecture, and possibly Python and library versions (the Linux machine was off, so they were not compared). Machine speed changes the number of reflections, which was not seen to change mood with the stand-in (see above). The request a signed-in Codex sends cannot be recorded; the closest check is below.
+
+**After the first 4 Mac runs.** Turn-1 calls of the same seed, role and prompt size on both machines: input tokens identical in all 9 kinds (3,694 to 3,900 with no app system prompt, 926 with one). The simulated user's own values were identical over 60 turns for those seeds and arms. This is good evidence, not proof, that the two send the same request. The 4 runs were all `ok`: 240 of 240 turns, 1,077 attempts, 0 failed, 4 background calls cancelled, 4.49 calls per turn, 17.1 minutes per run, lost-connection notices on 13.1% of attempts, all with a reply.
 
 **Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set.
 
