@@ -737,3 +737,10 @@ The full run stopped when calls timed out, with 12 of 50 runs finished and the m
 **Status:** RESOLVED (2026-12-01, Aniket: "pause for today and shutdown gpu") · **Blocking:** yes for the full run
 
 The run was stopped with 12 of 50 runs finished. Aniket asked for the Linux machine to be shut down and approved admin access for one command, a normal power off. No other admin use is approved. Resuming needs Aniket's word and the machine turned on. The Claude Code and Codex sign-ins stay on it so the run can resume; they are to be signed out after the full run. How to resume: `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-094: Finish the slice 4 full run on a Mac
+**Status:** RESOLVED (2026-12-02, Aniket: "start the luna calls here on mac"; then "Finish the 38", "Separate folder") · **Blocking:** no
+
+The 38 remaining runs go to the Mac, with the same code, settings, model and Codex version, and the 12 finished runs are kept. This replaces running them on the Linux machine (D-092, D-093), which must not resume this data set. Codex runs from a separate home folder that Aniket signed in, so their own Codex files are not touched. The result is to be reported as coming from two machines. Details in `results/slice-04/baseline/HARNESS.md`.

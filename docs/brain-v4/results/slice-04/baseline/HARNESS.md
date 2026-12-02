@@ -245,6 +245,27 @@ This confirms the cause of the first attempt's failures: in finished runs, calls
 
 To resume, on the same machine: check that `codex --version` still prints `codex-cli 0.167.1`, that Codex is signed in and that the clone is still at `bef1d38a` with no changes. **Do not pull.** A different version or code is refused. Then, in `/data/slice4/full2`, save `job.log` under a new name and start `full.sh` detached. At the earlier pace the 38 remaining runs take about 2 hours 40 minutes.
 
+## Full run on `gpt-6-luna`: moved to a Mac, 2026-12-02
+
+Aniket asked for the remaining calls to run on the Mac and chose to finish the 38 runs left, keeping the 12 from the Linux machine, with a separate Codex home folder (D-094). **So one data set now comes from two machines.**
+
+Checked before the start, none of it with a real call:
+
+| Check | Result |
+|---|---|
+| Against the data set's manifest | Same code tree, settings fingerprint, model, `codex-cli 0.167.1` and embedder, so the harness accepted the data |
+| Run code | A separate clone at `bef1d38a`, no changes, so edits in the working checkout cannot reach a run |
+| Compiled `cognitive_rust` extension | Built earlier on the Mac; its sources and dependencies have not changed since |
+| Codex home | A new folder holding only the sign-in Aniket made, with no instruction files or settings; preflight passed |
+| Forced command, stand-in server, repeated on macOS | With the shell tool left on, the command ran and the event check caught it; with the harness flags all five forms were refused |
+| The working data | A copy of the paused archive, identical before the start; the 12 finished files are hashed |
+
+The forced-command check was repeated because the sandbox cannot start on the Linux machine and can on macOS.
+
+Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What differs from the first 12 runs: operating system, processor architecture, and possibly Python and library versions (the Linux machine was off, so they were not compared). Machine speed changes the number of reflections, which was not seen to change mood with the stand-in (see above). The request a signed-in Codex sends cannot be recorded, so that both machines send the same one is not yet shown.
+
+**Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.
