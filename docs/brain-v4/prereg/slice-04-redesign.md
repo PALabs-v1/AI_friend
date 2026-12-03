@@ -1,8 +1,27 @@
 # Preregistration draft: slice 4, second design
 
-**Status: PROPOSED; the three open choices are made (D-100), the plan as a whole is not yet approved.** Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
+**Status: PROPOSED and not recommended as written. Read [After the prompt change](#after-the-prompt-change) first.** The three choices of D-100 are made; the plan as a whole is not approved. Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
 
 **Not looked at:** what the flag-on build scores on any message, and which messages its word list reacts to. Both stay unseen until this plan is approved and committed.
+
+## After the prompt change
+
+Added 2026-12-03. The new wording [passed its check](../results/slice-04/appraisal-prompt/RESULTS.md): bad news -0.86, good news +0.88, hostile -0.91, neutral 0.00. With it, **the flag-off arm can already be close to the best possible score, so the flag has little or no room to add `L` = 0.147.**
+
+An estimate, not a measurement: flag-off mood arithmetic and the labels of seeds 1005 to 1099 (772 positive, 161 negative turns). A turn the model can read gets a reading with its label's sign; every other turn gets 0. A share of the labelled turns is unreadable, because the words show nothing ("I met with Fatima about the office move"). No model calls, nothing computed with the flag on, and the word list was not run.
+
+| Unreadable share of labelled turns | Flag-off score | Most `D` can be | Negative turns where mood rises, flag off |
+|---|---|---|---|
+| 0% | 1.000 | 0.000 | 0.000 |
+| 10% | 0.990 | 0.010 | 0.014 |
+| 25% | 0.937 | 0.063 | 0.035 |
+| 50% | 0.741 | 0.259 | 0.067 |
+
+`D` can reach 0.147 only if at least 38% of labelled turns are unreadable, and the flag would then need its word list to read turns the model found nothing in. The direction check has little room either: flag off, mood already rises on few negative turns.
+
+The estimate leaves out real noise (nonzero readings on neutral turns, wrong signs), which would lower the flag-off score and leave more room. How many dev-seed turns the model can read is not known without step 2. The result does not depend on how strong the readings are.
+
+So the open question is no longer how to run this test but whether to run it. The scripts are `ceiling.py` and `breakeven.py` in the research archive folder `brain-v4-appraisal-prompt-check-2026-12-03`.
 
 ## What the baseline data showed
 

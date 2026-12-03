@@ -56,6 +56,9 @@ runs. The pre-registered verdict is "not measurable at this tier": the noise
 bands (0.28 and 0.30) are above the 0.165 limit. The winner comparison has not
 run, and should not run under the current pass rule. See the
 [result](results/slice-04/baseline/RESULTS.md). This updates the slice 4 row.
+The appraisal prompt has a new wording behind `APPRAISAL_USER_FEELING_ENABLED`
+(off), which [passed its model check](results/slice-04/appraisal-prompt/RESULTS.md).
+Whether the slice 4 flag still needs a test is open.
 
 ## Conflicts and preservation notes
 

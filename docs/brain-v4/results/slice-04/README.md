@@ -2,7 +2,7 @@
 
 Written for Aniket. Status: built and merged behind `AFFECT_USER_INPUT_ENABLED` (default false); no model-backed run has happened, because the margins in `prereg/slice-04.md` are still PROPOSED (D-047). Nothing changes in production until the flag is turned on.
 
-**Update 2026-12-03:** the margins were approved (D-050) and the model-backed baseline has been run. Its verdict is "not measurable at this tier"; the winner arm has not been run. See [`baseline/RESULTS.md`](baseline/RESULTS.md). The status line above and "Not done" below are the record as of the build.
+**Update 2026-12-03:** the margins were approved (D-050) and the model-backed baseline has been run. Its verdict is "not measurable at this tier"; the winner arm has not been run. See [`baseline/RESULTS.md`](baseline/RESULTS.md). The appraisal prompt that those runs showed reading bad news as positive has a new wording behind its own flag, [checked and passed](appraisal-prompt/RESULTS.md). The status line above and "Not done" below are the record as of the build.
 
 ## What the flag does
 

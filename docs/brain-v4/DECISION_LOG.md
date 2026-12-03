@@ -797,3 +797,5 @@ Question 1 of the appraisal prompt now has a second wording, behind `APPRAISAL_U
 > goal_congruence (How are things going for the user, judging by this statement? Positive: happy, relieved, sharing good news. Negative: upset, worried, sharing bad news, or hostile toward you. 0: neutral or no sign either way.)
 
 The model check is `backend/evals/appraisal_feeling.py`: 40 hand-written messages, 3 readings each under both wordings, about 240 `gpt-6-luna` calls on the GPU computer. Its pass rule is committed before the first call and applies to the new wording, on each message's mean reading: bad news below 0 on at least 9 of 10, hostile below 0 on at least 9 of 10, good news above 0 on at least 9 of 10, neutral within 0.2 of 0 on at least 8 of 10. The old wording is reported beside it. The check covers this go-ahead only; the redesigned slice 4 test still needs its own approval (D-100).
+
+**Result (2026-12-03):** pass on all four groups, 240 calls, none lost (`results/slice-04/appraisal-prompt/RESULTS.md`). Bad news counted 0 of 10 under the old wording and 10 of 10 under the new one. The flag stays off by default.
