@@ -61,7 +61,9 @@ The appraisal prompt has a new wording behind `APPRAISAL_USER_FEELING_ENABLED`
 The slice 4 flag is to be tested without a model (D-102); the
 [plan](prereg/slice-04-no-model.md) is approved (D-103). It was run and
 [passed](results/slice-04/no-model/RESULTS.md). Aniket chose to keep the flag
-off and close slice 4 (D-104).
+off and close slice 4 (D-104). The same wording check then
+[failed on both local models](results/slice-04/appraisal-prompt/RESULTS.md#local-models)
+(D-105): they mostly or always return the prompt's example answer.
 
 ## Conflicts and preservation notes
 

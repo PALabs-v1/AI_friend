@@ -829,3 +829,5 @@ The 3,400-call test is dropped. The flag is tested where no model appraisal runs
 **Status:** RESOLVED (2026-12-03, Aniket: "Wait until it's free", "Both") · **Blocking:** yes for the local-model check
 
 The GPU computer was busy with other work (94% GPU, `qwen3:4b`), and neither model needed here was installed. Nothing was started there. When Aniket says it is free: pull `llama3.2:3b` and `qwen2.5:3b`, run `evals.appraisal_feeling --provider ollama` once for each (`--model qwen2.5:3b` for the second), same messages and pass rule, about 480 local calls. `qwen2.5:3b` is what Aniket's own settings appraise with; `llama3.2:3b` is the code default. This extends D-104 to the second model.
+
+**Result (2026-12-03):** run after Aniket said "Done, start now". Both models fail the pass rule: [local results](results/slice-04/appraisal-prompt/RESULTS.md#local-models). `qwen2.5:3b` returned the prompt's example answer on all 240 readings; `llama3.2:3b` on 151 of 240, and under the new wording it read only 3 of 10 hostile messages as negative (10 under the old). 480 calls, none retried. `APPRAISAL_USER_FEELING_ENABLED` stays off.

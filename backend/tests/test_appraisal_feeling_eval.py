@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from app.cognitive.json_extract import extract_json_blocks
 from app.config import Config
 from evals import appraisal_feeling as check
 
@@ -116,7 +117,37 @@ def test_an_unusable_reply_is_retried_then_left_empty(bad):
     assert (recovered["goal_congruence"], recovered["attempts"]) == (0.3, 2)
 
     lost = asyncio.run(check.read_once(_Client([bad] * check.ATTEMPTS), "hi"))
-    assert lost == {"goal_congruence": None, "attempts": check.ATTEMPTS}
+    assert lost == {"goal_congruence": None, "attempts": check.ATTEMPTS, "reply": bad}
+    assert recovered["reply"] == ok
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_example_answer_is_the_one_in_the_prompt(monkeypatch, flag):
+    monkeypatch.setattr(Config, check.FLAG, flag)
+    client = _Client()
+    asyncio.run(check.read_once(client, "hi"))
+    blocks = extract_json_blocks(client.prompts[0], brackets="{")
+    assert [json.loads(b) for b in blocks] == [check.EXAMPLE_ANSWER]
+
+
+def test_a_copied_example_answer_is_kept_and_counted():
+    echo = json.dumps(check.EXAMPLE_ANSWER)
+    reading = asyncio.run(check.read_once(_Client([echo]), "hi"))
+    assert reading["reply"] == echo
+    assert {k: reading[k] for k in check.EXAMPLE_ANSWER} == check.EXAMPLE_ANSWER
+
+    # A model that only copies: the neutral group passes and means nothing.
+    rows = _rows(new=dict.fromkeys(GOOD, 0.0))
+    for row in rows:
+        if row["arm"] == "new":
+            row["expectedness"] = 0.5
+    result = check.score(rows)
+    new = result["arms"]["new"]
+    assert [g["copied_example"] for g in new.values()] == [30] * 4
+    assert new["neutral"]["passes"] and result["verdict"] == "fail"
+    # One different number is not a copy.
+    assert {g["copied_example"] for g in result["arms"]["old"].values()} == {0}
+    assert "example copied 30/30" in check.table(result)
 
 
 def test_a_client_that_used_tools_stops_the_check():

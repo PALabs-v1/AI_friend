@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket saying the GPU computer is free for the local-model wording check (D-105); slice 4 is closed with its flag off
+blocked_on: Aniket choosing what to do about the local models copying the appraisal prompt's example (D-105 result); slice 4 is closed with its flag off
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-03
@@ -129,3 +129,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | Full `gpt-6-luna` run (restarted at `bef1d38a`) stopped at 16:08 UTC with 12 of 50 runs ok: 3 calls timed out on every attempt while the machine's log showed network trouble. Resumed at 16:17 on Aniket's choice (D-092), finished files unchanged. Open: one unexplained CI test hang on `91a7f38a`; all CI checks passed on `bef1d38a`. |
 | 2026-12-01 | claude | 04 | Paused the full run on Aniket's request (D-093): 12 of 50 runs ok and copied to the research archive; clean stop with SIGTERM. Machine power off requested with the one admin command Aniket approved. |
 | 2026-12-03 | claude | 04 | Finished the `gpt-6-luna` baseline: 50 of 50 runs ok (12 and 14 on the Linux machine, 24 on a Mac). Verdict by the pre-registered rule: not measurable at this tier (noise bands 0.28 and 0.30 against a 0.165 limit). Winner arm not run. Next step is open (D-098). |
+| 2026-12-03 | claude | 04 | Local-model wording check (D-105), 480 calls on the GPU computer: both models fail. `qwen2.5:3b` returned the prompt's example answer on 240 of 240 readings, `llama3.2:3b` on 151. Raw replies were not saved; the check now saves them and counts copies. Flag stays off. |

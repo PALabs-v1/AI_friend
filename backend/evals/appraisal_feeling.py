@@ -11,6 +11,10 @@ Two providers: `codex` (the slice 4 harness's isolated Codex client) and
 `ollama`, `--model` stands in for `LLM_FAST_MODEL`; without it the code
 default is used.
 
+Each reading keeps the model's raw reply. The prompt ends with an example
+answer, and a model can copy it back; the table counts readings equal to it.
+The counts are reported only and do not change the verdict.
+
 Run from backend/, with an empty env file so only code defaults apply:
 
     : > /somewhere/empty.env
@@ -53,6 +57,8 @@ REPEATS = 3
 CONCURRENCY = 4
 ATTEMPTS = 3
 NEUTRAL_BAND = 0.2
+# The example answer printed at the end of the appraisal prompt.
+EXAMPLE_ANSWER = {"goal_congruence": 0.0, "norm_alignment": 1.0, "expectedness": 0.5}
 
 MESSAGES: dict[str, tuple[str, ...]] = {
     "bad_news": (
@@ -134,11 +140,13 @@ class _Watched:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.prompt = ""
+        self.reply = ""
         self.failed = False
 
     async def generate(self, prompt, **kwargs):
         self.prompt = prompt
         reply = await self.client.generate(prompt, **kwargs)
+        self.reply = reply
         self.failed = reply == GENERATE_ERROR
         return reply
 
@@ -155,9 +163,10 @@ async def read_once(client: Any, message: str) -> dict[str, Any]:
             return {
                 **engine.reading,
                 "attempts": attempt,
+                "reply": watched.reply,
                 "prompt_sha256": hashlib.sha256(watched.prompt.encode()).hexdigest(),
             }
-    return {"goal_congruence": None, "attempts": ATTEMPTS}
+    return {"goal_congruence": None, "attempts": ATTEMPTS, "reply": watched.reply}
 
 
 async def collect(
@@ -200,12 +209,15 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
     No verdict unless every message has all its readings under both prompts.
     """
     values: dict[tuple[str, str, str], list[float]] = {}
+    copied: dict[tuple[str, str], int] = {}
     norms: dict[tuple[str, str], list[float]] = {}
     for row in rows:
         if row["goal_congruence"] is None:
             continue
         key = (row["arm"], row["group"], row["message"])
         values.setdefault(key, []).append(row["goal_congruence"])
+        if all(row.get(name) == value for name, value in EXAMPLE_ANSWER.items()):
+            copied[key[:2]] = copied.get(key[:2], 0) + 1
         if "norm_alignment" in row:
             norms.setdefault(key[:2], []).append(row["norm_alignment"])
 
@@ -237,6 +249,7 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
                     else None
                 ),
                 "message_means": means,
+                "copied_example": copied.get((arm, group), 0),
             }
     passed = all(group["passes"] for group in arms["new"].values())
     return {"verdict": "pass" if passed else "fail", "arms": arms}
@@ -261,6 +274,7 @@ def table(result: dict[str, Any]) -> str:
                 f"{arm:3s} {group:9s} {g['met']:2d}/{g['of']} (needs {g['needed']})"
                 f"  mean goal_congruence {g['mean_goal_congruence']:+.3f}"
                 f"  mean norm_alignment {'n/a' if norm is None else f'{norm:+.3f}'}"
+                f"  example copied {g['copied_example']}/{g['of'] * REPEATS}"
             )
     return "\n".join(lines)
 
