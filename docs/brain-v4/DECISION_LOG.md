@@ -806,3 +806,10 @@ The model check is `backend/evals/appraisal_feeling.py`: 40 hand-written message
 **Status:** RESOLVED (2026-12-03, Aniket: "Test without model") · **Blocking:** yes, until the new plan is approved
 
 The 3,400-call test is dropped. The flag is tested where no model appraisal runs, with no model calls: `prereg/slice-04-no-model.md`, PROPOSED. Found while writing it: the bad-news check of D-100 cannot be passed on this path, because flag-off mood never moves. The plan proposes a replacement, which needs Aniket's approval with the plan.
+
+---
+
+## D-103: Approve the model-free slice 4 test
+**Status:** RESOLVED (2026-12-03, Aniket: "Score each message", "Run it") · **Blocking:** no
+
+`prereg/slice-04-no-model.md` is approved as written. The bad-news rule reads the word list's score of each negative-labelled turn, and replaces the D-100 check for this test. The 40 plain messages are reported and do not decide the verdict.

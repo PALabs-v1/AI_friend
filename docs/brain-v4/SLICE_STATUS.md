@@ -59,7 +59,7 @@ run, and should not run under the current pass rule. See the
 The appraisal prompt has a new wording behind `APPRAISAL_USER_FEELING_ENABLED`
 (off), which [passed its model check](results/slice-04/appraisal-prompt/RESULTS.md).
 The slice 4 flag is to be tested without a model (D-102); the
-[plan](prereg/slice-04-no-model.md) is not yet approved or run.
+[plan](prereg/slice-04-no-model.md) is approved (D-103).
 
 ## Conflicts and preservation notes
 

@@ -1,6 +1,6 @@
-# Preregistration draft: slice 4 without a model
+# Preregistration: slice 4 without a model
 
-**Status: PROPOSED, not run.** Written for Aniket, 2026-12-03, after D-102. It replaces the 3,400-call draft ([`slice-04-redesign.md`](slice-04-redesign.md)).
+**Status: APPROVED (Aniket, 2026-12-03, D-103), committed before any run code.** Written for Aniket after D-102. It replaces the 3,400-call draft ([`slice-04-redesign.md`](slice-04-redesign.md)).
 
 **Not looked at:** what the flag-on build scores on any of these messages, and which of them its word list reacts to. Both stay unseen until this plan is approved and committed.
 
@@ -32,6 +32,14 @@ All three:
 1. **Direction of mood:** Cliff's delta of mood change, positive against negative turns, flag on. It must be at least 0.147, and the lower end of its 95% interval above 0. Intervals resample whole persona seeds, 10,000 times.
 2. **It follows the words:** that score in order beats the score on shuffled text, lower end of the difference above 0.
 3. **Bad news:** among negative-labelled messages, the share the word list scores below 0 must exceed the share it scores above 0, lower end of the difference above 0.
+
+### Fixed before running
+
+- An interval is the 2.5th to 97.5th percentile of 10,000 resamples of the 95 seeds, drawn with `random.Random(20261203)`. All arms use the same resampled seeds.
+- Shuffling moves texts only, once per seed, with `random.Random(20261030 + seed)` as in the baseline. Labels and times stay in place.
+- Rule 3 counts turns, not distinct messages.
+- Scores are computed on all labelled turns; no turn is dropped.
+- A failed gate or a crash means no verdict, never a fail.
 
 **Rule 3 replaces the check of D-100,** which asked mood to rise on fewer negative turns than with the flag off. Here the flag-off mood never moves, so it never rises, and nothing could beat it. Counting falls of mood instead would not work either: mood fading after earlier good news is a fall too, whatever the message says. So rule 3 reads the word list's score of the message itself.
 
