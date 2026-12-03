@@ -36,6 +36,7 @@ The second question (`norm_alignment`) was not reworded and stayed close: hostil
 
 - Claude wrote the 40 messages, and they are plain cases. Mixed news, sarcasm, negation, bad news about someone else and understatement were not tested.
 - One model, one day. `gpt-6-luna` failed the match check against Opus twice (D-090).
+- **Not the app's default model.** The app appraises with `LLM_FAST_MODEL`, `llama3.2:3b` by default (`app/config.py`). Neither wording was tested on it.
 - Reading the message is measured here. Mood over a conversation, and reply quality, are not.
 
 ## Run
