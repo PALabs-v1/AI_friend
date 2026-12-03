@@ -53,6 +53,14 @@ A smaller point: the shuffle is drawn once per persona, so where a persona has o
 
 **So do not run the winner comparison under the current rule.** On these bands it would very likely be void as well. That is an inference from the baseline arms, not a measurement of the winner arms.
 
+## What the recorded data also shows
+
+Added later on 2026-12-03, from the same files. Details and the proposed new test are in [`prereg/slice-04-redesign.md`](../../../prereg/slice-04-redesign.md).
+
+- On these runs a turn's mood change is `new mood = 0.752 × old mood + 0.2 × reading`, where the reading is the model's score of the message alone.
+- The prompt asks whether the message is friendly or hostile. 97% of readings were above zero and none below. In `current`, mood rose in all 5 repeats on "I'm heartbroken; I missed the deadline" and on "I'm sad about this; I failed my driving test".
+- The old noise band left out which messages were asked. Counting that, one arm's score on 35 positive and 11 negative turns is uncertain by about ±0.42, so the 3.2 times estimate above is too optimistic about what more repeats of this design would settle.
+
 ## Health of the data
 
 | Check | Value |

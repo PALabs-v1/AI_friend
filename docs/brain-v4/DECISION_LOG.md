@@ -772,3 +772,10 @@ The 14 remaining runs go to the Linux machine, which has a wired link and a much
 **Status:** RECORDED (2026-12-03, from the pre-registered rule; no choice was made here) · **Blocking:** yes for the winner comparison
 
 The `gpt-6-luna` baseline finished, 50 of 50 runs `ok`. Pooled Cliff's delta: `current` 0.322, `shuffled` -0.050, with noise bands 0.281 and 0.296. Both are above the 0.165 limit, so the rule of D-050 is void. Not a pass and not a fail. Two design problems were found: too few labelled turns for the model's variation, and a pass rule that does not compare the flag with the flag-off build. What to do next is for Aniket. Details in `results/slice-04/baseline/RESULTS.md`.
+
+---
+
+## D-099: Redesign the slice 4 test before any more model calls
+**Status:** RESOLVED for drafting (2026-12-03, Aniket: "can't we increase the limit?"; then "Redesign, then decide") · **Blocking:** yes for any further slice 4 model call
+
+A draft is in `prereg/slice-04-redesign.md`, marked PROPOSED. It records the model's reading of each message once and replays flag off and flag on through the same code. No model was called and the flag-on result was not computed while drafting. Open for Aniket: whether to fix the appraisal prompt first, the minimum effect `L`, and whether the direction check is part of the pass.
