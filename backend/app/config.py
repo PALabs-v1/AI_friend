@@ -241,6 +241,12 @@ class AppSettings(BaseSettings):
     # mood. False keeps the mood-as-bias path byte-identical.
     AFFECT_USER_INPUT_ENABLED: bool = False
 
+    # D-100: the System 2 appraisal prompt scores `goal_congruence` as how
+    # things are going for the user (hostility still negative), not as whether
+    # the message is friendly, which read bad news as positive. False keeps
+    # the old prompt byte-identical.
+    APPRAISAL_USER_FEELING_ENABLED: bool = False
+
     # Slice 4b (D-052, D-057): one reply-length line in the realization
     # contract's "Current Context" block, keyed to mood. Valence <= -0.4 (goal
     # not COMFORT) asks for a brief reply, >= +0.4 allows more. Proactive

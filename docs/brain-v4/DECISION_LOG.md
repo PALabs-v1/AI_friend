@@ -786,3 +786,14 @@ A draft is in `prereg/slice-04-redesign.md`, marked PROPOSED. It records the mod
 **Status:** RESOLVED (2026-12-03, Aniket: "Fix the prompt first", "0.147", "Required to pass") · **Blocking:** yes for slice 4 model calls until the prompt change is in
 
 The model's appraisal prompt asks whether a message is friendly or hostile, so mood rose on "I'm heartbroken" in all 5 baseline runs. It is changed before the slice 4 flag is tested, as its own change with its own test. In the second test design, `L` is 0.147 and mood rising on a smaller share of negative-labelled turns is required to pass. The plan as a whole is approved separately, before any call.
+
+---
+
+## D-101: Appraisal prompt wording, flag, and model check
+**Status:** RESOLVED (2026-12-03, Aniket: "Feeling and hostility", "Flag, off by default", "Yes, on the GPU computer") · **Blocking:** no
+
+Question 1 of the appraisal prompt now has a second wording, behind `APPRAISAL_USER_FEELING_ENABLED` (off by default; off keeps the prompt byte for byte). The new wording, same JSON field:
+
+> goal_congruence (How are things going for the user, judging by this statement? Positive: happy, relieved, sharing good news. Negative: upset, worried, sharing bad news, or hostile toward you. 0: neutral or no sign either way.)
+
+The model check is `backend/evals/appraisal_feeling.py`: 40 hand-written messages, 3 readings each under both wordings, about 240 `gpt-6-luna` calls on the GPU computer. Its pass rule is committed before the first call and applies to the new wording, on each message's mean reading: bad news below 0 on at least 9 of 10, hostile below 0 on at least 9 of 10, good news above 0 on at least 9 of 10, neutral within 0.2 of 0 on at least 8 of 10. The old wording is reported beside it. The check covers this go-ahead only; the redesigned slice 4 test still needs its own approval (D-100).

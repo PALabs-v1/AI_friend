@@ -1,0 +1,134 @@
+"""Gate tests for the D-101 model check. A stand-in client; no model calls."""
+
+import asyncio
+import json
+
+import pytest
+
+from app.config import Config
+from evals import appraisal_feeling as check
+
+GOOD = {"bad_news": -0.6, "hostile": -0.7, "good_news": 0.8, "neutral": 0.0}
+
+
+def _rows(new=GOOD, old=None):
+    old = old or dict.fromkeys(GOOD, 0.5)
+    return [
+        {
+            "arm": arm,
+            "group": group,
+            "message": message,
+            "repeat": repeat,
+            "goal_congruence": values[group],
+            "norm_alignment": 1.0,
+        }
+        for arm, values in (("old", old), ("new", new))
+        for group, messages in check.MESSAGES.items()
+        for message in messages
+        for repeat in range(check.REPEATS)
+    ]
+
+
+def _set(rows, group, count, value):
+    chosen = check.MESSAGES[group][:count]
+    for row in rows:
+        if row["arm"] == "new" and row["group"] == group and row["message"] in chosen:
+            row["goal_congruence"] = value
+
+
+def test_forty_distinct_messages_and_240_calls():
+    messages = [m for group in check.MESSAGES.values() for m in group]
+    assert len(messages) == len(set(messages)) == 40
+    assert {len(g) for g in check.MESSAGES.values()} == {10}
+    assert len(messages) * check.REPEATS * len(check.ARMS) == 240
+
+
+@pytest.mark.parametrize(
+    "group, allowed_misses, miss",
+    [
+        ("bad_news", 1, 0.0),
+        ("hostile", 1, 0.0),
+        ("good_news", 1, 0.0),
+        ("neutral", 2, 0.21),
+        ("neutral", 2, -0.21),
+    ],
+)
+def test_each_group_has_the_committed_threshold(group, allowed_misses, miss):
+    rows = _rows()
+    _set(rows, group, allowed_misses, miss)
+    assert check.score(rows)["verdict"] == "pass"
+    _set(rows, group, allowed_misses + 1, miss)
+    assert check.score(rows)["verdict"] == "fail"
+
+
+def test_the_old_prompt_is_reported_but_does_not_decide():
+    result = check.score(_rows())
+    assert result["verdict"] == "pass"
+    assert result["arms"]["old"]["bad_news"]["passes"] is False
+    assert result["arms"]["new"]["bad_news"]["met"] == 10
+
+
+def test_a_missing_reading_means_no_verdict():
+    rows = _rows()
+    rows[7]["goal_congruence"] = None
+    assert check.score(rows) == {"verdict": "incomplete", "arms": {}}
+    assert check.score(rows[1:])["verdict"] == "incomplete"
+
+
+class _Client:
+    """Answers by prompt, so a reading shows which prompt was sent."""
+
+    breach = None
+
+    def __init__(self, replies=None):
+        self.replies = list(replies or [])
+        self.prompts = []
+
+    async def generate(self, prompt, **kwargs):
+        self.prompts.append(prompt)
+        await asyncio.sleep(0)
+        if self.replies:
+            return self.replies.pop(0)
+        gc = -0.5 if "How are things going" in prompt else 0.5
+        return json.dumps({"goal_congruence": gc, "norm_alignment": 3})
+
+
+def test_collect_sends_each_prompt_with_its_own_flag_and_restores_it():
+    client = _Client()
+    lines = []
+    rows = asyncio.run(check.collect(client, lines.append))
+
+    assert len(rows) == len(client.prompts) == 240
+    assert {r["goal_congruence"] for r in rows if r["arm"] == "old"} == {0.5}
+    assert {r["goal_congruence"] for r in rows if r["arm"] == "new"} == {-0.5}
+    assert {r["norm_alignment"] for r in rows} == {1.0}  # clamped like the product
+    assert len({r["prompt_sha256"] for r in rows}) == 80
+    assert lines[-1] == "240/240 readings, 0 without a reading"
+    assert Config.APPRAISAL_USER_FEELING_ENABLED is False
+
+
+@pytest.mark.parametrize(
+    "bad", [check.GENERATE_ERROR, "no numbers here", '{"norm_alignment": 1.0}']
+)
+def test_an_unusable_reply_is_retried_then_left_empty(bad):
+    ok = '{"goal_congruence": 0.3}'
+    recovered = asyncio.run(check.read_once(_Client([bad, ok]), "hi"))
+    assert (recovered["goal_congruence"], recovered["attempts"]) == (0.3, 2)
+
+    lost = asyncio.run(check.read_once(_Client([bad] * check.ATTEMPTS), "hi"))
+    assert lost == {"goal_congruence": None, "attempts": check.ATTEMPTS}
+
+
+def test_a_client_that_used_tools_stops_the_check():
+    client = _Client()
+    client.breach = "a Codex reply used tools"
+    with pytest.raises(RuntimeError, match="used tools"):
+        asyncio.run(check.read_once(client, "hi"))
+
+
+def test_the_check_refuses_unpinned_settings(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("AI_FRIEND_ENV_PATH", raising=False)
+    out = tmp_path / "r.json"
+    assert check.main(["--out", str(out)]) == 2
+    assert "empty file" in capsys.readouterr().err
+    assert not out.exists()

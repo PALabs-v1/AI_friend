@@ -223,6 +223,14 @@ def test_pinned_environment_removes_every_setting_and_adds_only_the_arm_flag(
     assert winner == plain | {"AFFECT_USER_INPUT_ENABLED": "true"}
 
 
+def test_the_appraisal_question_flag_is_pinned_off_in_every_arm(tmp_path):
+    flag = "APPRAISAL_USER_FEELING_ENABLED"
+    assert flag in design.SLICE_FLAGS
+    assert not any(flag in flags for flags in design.ARM_FLAGS.values())
+    env = design.pinned_env("current", tmp_path / "empty.env", {flag: "true"})
+    assert flag not in env
+
+
 def test_a_run_refuses_unpinned_settings(tmp_path):
     env_file = tmp_path / "not-empty.env"
     env_file.write_text("DEBUG=true\n")

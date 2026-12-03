@@ -34,6 +34,7 @@ SLICE_FLAGS = (
     "MOOD_STYLE_DRIVE_ENABLED",
     "TRUST_EVIDENCE_MODEL_ENABLED",
     "PERSONA_VALUE_SCREEN_ENABLED",
+    "APPRAISAL_USER_FEELING_ENABLED",
 )
 _WINNER = {"AFFECT_USER_INPUT_ENABLED": True}
 # Which slice flags each arm turns on. Every other slice flag must be off.

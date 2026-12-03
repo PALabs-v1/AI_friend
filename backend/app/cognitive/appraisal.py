@@ -28,6 +28,17 @@ logger = logging.getLogger(__name__)
 
 _NORM_SKIP_WORDS = frozenset({"not", "no", "don't", "never", "without", "isn't"})
 
+# Question 1 of the System 2 appraisal prompt. `_FRIENDLINESS_QUESTION` is the
+# original; `_USER_FEELING_QUESTION` is the wording approved in D-101, used when
+# `APPRAISAL_USER_FEELING_ENABLED` is on. The indentation is part of the prompt.
+_FRIENDLINESS_QUESTION = "goal_congruence (Is this statement matching the friendly, helpful social goals? Positive if friendly, negative if hostile)"
+_USER_FEELING_QUESTION = """goal_congruence (How are things going for the user,
+           judging by this statement?
+           Positive: happy, relieved, sharing good news.
+           Negative: upset, worried, sharing bad news,
+           or hostile toward you.
+           0: neutral or no sign either way.)"""
+
 
 class AppraisalRecord(BaseModel):
     """Structured valuation of one event against goals and expectation.
@@ -450,12 +461,19 @@ class AppraisalEngine:
         System 2 deliberative appraisal using LLM.
         Drifts target mood via primary/secondary appraisal analysis.
         """
+        from ..config import Config
+
+        question = (
+            _USER_FEELING_QUESTION
+            if Config.APPRAISAL_USER_FEELING_ENABLED
+            else _FRIENDLINESS_QUESTION
+        )
         prompt = f"""
         Analyze the user's statement for deep appraisal dimensions:
         User statement: "{user_utterance}"
 
         Evaluate on a scale of -1.0 to 1.0:
-        1. goal_congruence (Is this statement matching the friendly, helpful social goals? Positive if friendly, negative if hostile)
+        1. {question}
         2. norm_alignment (Does this align with social norms? 1.0 if perfectly polite, lower if offensive/toxic)
         3. expectedness (How expected is this statement? 1.0 if very standard, -1.0 if surprising)
 
@@ -468,8 +486,6 @@ class AppraisalEngine:
         """.strip()
 
         try:
-            from ..config import Config
-
             response = await llm_client.generate(
                 prompt,
                 model=Config.LLM_FAST_MODEL,

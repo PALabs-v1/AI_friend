@@ -78,11 +78,21 @@ ARMS: dict[str, Arm] = {
         "Enable mood reply-length style line",
         "4b",
     ),
+    # Brain V4 D-100. A V4 arm, so `all` skips it. It changes a model prompt,
+    # so it only does anything on a tier with a model.
+    "+appraisal-feeling": Arm(
+        "+appraisal-feeling",
+        {"APPRAISAL_USER_FEELING_ENABLED": True},
+        "Appraisal scores how things are going for the user",
+        "4c",
+    ),
     "all": Arm("all", {}, "All planned V3 mechanisms"),
 }
 
 # `+` arms that are not part of the V3 `all` union.
-_NOT_IN_ALL = frozenset({"+reappraisal-weight-learning", "+mood-style"})
+_NOT_IN_ALL = frozenset(
+    {"+reappraisal-weight-learning", "+mood-style", "+appraisal-feeling"}
+)
 
 
 def _field_info():
