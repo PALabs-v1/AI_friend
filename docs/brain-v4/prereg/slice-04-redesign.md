@@ -1,6 +1,6 @@
 # Preregistration draft: slice 4, second design
 
-**Status: PROPOSED and not recommended as written. Read [After the prompt change](#after-the-prompt-change) first.** The three choices of D-100 are made; the plan as a whole is not approved. Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
+**Status: DROPPED, never run (D-102).** Replaced by [`slice-04-no-model.md`](slice-04-no-model.md). Kept as the record of why; see [After the prompt change](#after-the-prompt-change). Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
 
 **Not looked at:** what the flag-on build scores on any message, and which messages its word list reacts to. Both stay unseen until this plan is approved and committed.
 

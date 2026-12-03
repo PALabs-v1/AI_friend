@@ -799,3 +799,10 @@ Question 1 of the appraisal prompt now has a second wording, behind `APPRAISAL_U
 The model check is `backend/evals/appraisal_feeling.py`: 40 hand-written messages, 3 readings each under both wordings, about 240 `gpt-6-luna` calls on the GPU computer. Its pass rule is committed before the first call and applies to the new wording, on each message's mean reading: bad news below 0 on at least 9 of 10, hostile below 0 on at least 9 of 10, good news above 0 on at least 9 of 10, neutral within 0.2 of 0 on at least 8 of 10. The old wording is reported beside it. The check covers this go-ahead only; the redesigned slice 4 test still needs its own approval (D-100).
 
 **Result (2026-12-03):** pass on all four groups, 240 calls, none lost (`results/slice-04/appraisal-prompt/RESULTS.md`). Bad news counted 0 of 10 under the old wording and 10 of 10 under the new one. The flag stays off by default.
+
+---
+
+## D-102: Test the slice 4 flag without a model
+**Status:** RESOLVED (2026-12-03, Aniket: "Test without model") · **Blocking:** yes, until the new plan is approved
+
+The 3,400-call test is dropped. The flag is tested where no model appraisal runs, with no model calls: `prereg/slice-04-no-model.md`, PROPOSED. Found while writing it: the bad-news check of D-100 cannot be passed on this path, because flag-off mood never moves. The plan proposes a replacement, which needs Aniket's approval with the plan.
