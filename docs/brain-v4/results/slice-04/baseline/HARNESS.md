@@ -277,7 +277,7 @@ Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What 
 
 **To resume**, on the Mac, on the charger with the lid open: check that no harness process is running, that Codex is still signed in under the separate home folder and that the run clone is at `bef1d38a` with no changes. Do not rebuild or upgrade anything in the virtualenv the run uses until it is done; the data folder's `venv_at_pause.txt` lists what was installed. Save `job.log` under a new name, then start `full_mac.sh` detached under `caffeinate -ims`; `mac_progress.py` beside it reports progress. `full_mac.sh` now puts the Codex 0.167.1 release itself first on the path, so a Codex update does not change the version. 14 runs are left, about 3,800 calls and 1 hour 10 minutes.
 
-**Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set.
+**Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set. D-097 later moved the run back there into a new folder; this old folder still must not run.
 
 **Restart attempt, 2026-12-03 (D-096).** The checks before the start passed: the 36 finished files unchanged, the run clone clean at `bef1d38a`, Codex 0.167.1 signed in through ChatGPT, and the same Python and package versions as at the pause. The Mac ran on battery, on Aniket's choice. Stopped with `SIGTERM` at 05:16:09 UTC, 15 minutes after the start: exit code 75, no harness or Codex process left.
 
@@ -292,6 +292,12 @@ Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What 
 Why the calls failed is not known: a stopped run keeps its attempt count and no record of its calls. The network is the likely cause and one clean sample does not show it is fixed. The stop was decided on speed and failure counts; no outcome was read. These 76 attempts bring those spent in stopped runs to 801.
 
 **Before the next start,** check that pings to the router are not being lost, and watch the first 5 minutes: stop again if attempts fail repeatedly or turns come far below 13 a minute. `job.log.stop-mac1` is already taken, so save this session's `job.log` as `job.log.stop-net1`.
+
+**Moved back to the Linux machine, 2026-12-03 (D-097).** A second network reading on the Mac, about two hours after the stop, lost no pings, but setting up a secure connection still took 0.5 to 3 seconds. On the Linux machine's wired link it took 0.12 to 0.19 seconds, and a download test ran at 35 to 40 Mbit/s against 5 to 8 on the Mac. Neither reading includes a model call.
+
+The Mac data folder was copied to a new folder, `full3`, on the Linux machine: 133 files, the same combined hash on both sides, and all 36 finished results matching their recorded hashes. The run clone there was clean at `bef1d38a`, with Codex 0.167.1 signed in through ChatGPT, no global instruction file, and no package installed or changed since its earlier session. The Mac's job script was renamed so that copy cannot be started by habit. Started 07:35:29 UTC, 14 runs, 4 at once.
+
+The report has to give the split by machine: 12 runs from the Linux machine, 24 from the Mac, and the rest from the Linux machine. The Linux virtualenv is Python 3.12.3 and the Mac's is 3.13.18.
 
 ## Not verified
 

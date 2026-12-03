@@ -758,3 +758,10 @@ The run was stopped with 36 of 50 runs finished, all valid. The 4 runs in progre
 **Status:** RESOLVED (2026-12-03, Aniket: "resume"; then "Start on battery", "Stop until Wi-Fi is fixed", "then we will restart later from where we started today") · **Blocking:** yes for the full run
 
 The run was restarted on the Mac and stopped after 15 minutes: calls were slow and 21 of 76 attempts failed. No run finished, so the next restart begins from the same 36 finished runs, and the 4 unfinished ones run again from turn 1. Nothing is rolled back. The next restart needs Aniket's word and a network check first. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-097: Finish the slice 4 full run back on the Linux machine
+**Status:** RESOLVED (2026-12-03, Aniket: "check gpu too once"; then "Move to GPU computer") · **Blocking:** no
+
+The 14 remaining runs go to the Linux machine, which has a wired link and a much faster one than the Mac had that day. The 36 finished runs were copied there into a new folder and checked file for file. This replaces D-094's choice of the Mac for what is left. The old Linux data folder still must not run, and the Mac copy is now behind. The result is still to be reported as coming from two machines. Details in `results/slice-04/baseline/HARNESS.md`.
