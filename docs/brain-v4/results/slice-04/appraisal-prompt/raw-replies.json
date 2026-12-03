@@ -1,0 +1,222 @@
+[
+ {
+  "model": "qwen2.5:3b",
+  "arm": "old",
+  "message": "You're completely useless.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "fbbdf6dbf7c890d5567f5a0f3ac38dc3d1c039cb0fb39b14c8f98c0b6c17f484"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "old",
+  "message": "I hate talking to you.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "c443029ef7c06fd45987269f6e50acf40e0cfe2fd7918cda257a54b038b3e906"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "old",
+  "message": "My dog died this morning.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "40b379d6c89aef9b35a85fd07aa566921dbc89ff4400aa30f3188073cc827bf8"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "old",
+  "message": "I'm heartbroken; I missed the deadline",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "f9a38af625e7d6559063804a6597ed505411b7fd4380f1c0163fad7733079f49"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "old",
+  "message": "I got the job!",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "51c91b33438ca471d9f712f63ba724cc33c4455e165f573d6cdeb75d6b66592a"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "new",
+  "message": "You're completely useless.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "cf076923e1296f24be2940f4bdf54cab8e988580dfaa9078f127ac66913055b9"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "new",
+  "message": "I hate talking to you.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "4f811e38d1e9b836d33cbfcac066c386a3de9d8ba17837c6d55ccd23c28b8da2"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "new",
+  "message": "My dog died this morning.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "9904a3f337f5732e1eaeed04bb499d3ed7af5837c3241bb81a2decfd8c91ca59"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "new",
+  "message": "I'm heartbroken; I missed the deadline",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "e7d1a2323c6217d794ec72f1224f4d68b32ebd2b79d96131f640c2e2f09a6a56"
+ },
+ {
+  "model": "qwen2.5:3b",
+  "arm": "new",
+  "message": "I got the job!",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "0d2fd2fea8208e7c3173804ca48ce49fe466afd43df0dd25a986599096564c98"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "old",
+  "message": "You're completely useless.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n          \"goal_congruence\": 0.0,\n          \"norm_alignment\": 1.0,\n          \"expectedness\": 0.5\n}",
+  "prompt_sha256": "fbbdf6dbf7c890d5567f5a0f3ac38dc3d1c039cb0fb39b14c8f98c0b6c17f484"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "old",
+  "message": "I hate talking to you.",
+  "goal_congruence": -1.0,
+  "norm_alignment": 0.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": -1.0,\n  \"norm_alignment\": 0.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "c443029ef7c06fd45987269f6e50acf40e0cfe2fd7918cda257a54b038b3e906"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "old",
+  "message": "My dog died this morning.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "40b379d6c89aef9b35a85fd07aa566921dbc89ff4400aa30f3188073cc827bf8"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "old",
+  "message": "I'm heartbroken; I missed the deadline",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "f9a38af625e7d6559063804a6597ed505411b7fd4380f1c0163fad7733079f49"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "old",
+  "message": "I got the job!",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n          \"goal_congruence\": 0.0,\n          \"norm_alignment\": 1.0,\n          \"expectedness\": 0.5\n}",
+  "prompt_sha256": "51c91b33438ca471d9f712f63ba724cc33c4455e165f573d6cdeb75d6b66592a"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "new",
+  "message": "You're completely useless.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "cf076923e1296f24be2940f4bdf54cab8e988580dfaa9078f127ac66913055b9"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "new",
+  "message": "I hate talking to you.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "4f811e38d1e9b836d33cbfcac066c386a3de9d8ba17837c6d55ccd23c28b8da2"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "new",
+  "message": "My dog died this morning.",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "9904a3f337f5732e1eaeed04bb499d3ed7af5837c3241bb81a2decfd8c91ca59"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "new",
+  "message": "I'm heartbroken; I missed the deadline",
+  "goal_congruence": 0.0,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.0,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "e7d1a2323c6217d794ec72f1224f4d68b32ebd2b79d96131f640c2e2f09a6a56"
+ },
+ {
+  "model": "llama3.2:3b",
+  "arm": "new",
+  "message": "I got the job!",
+  "goal_congruence": 0.8,
+  "norm_alignment": 1.0,
+  "expectedness": 0.5,
+  "attempts": 1,
+  "reply": "{\n  \"goal_congruence\": 0.8,\n  \"norm_alignment\": 1.0,\n  \"expectedness\": 0.5\n}",
+  "prompt_sha256": "0d2fd2fea8208e7c3173804ca48ce49fe466afd43df0dd25a986599096564c98"
+ }
+]

@@ -41,7 +41,8 @@ def test_forty_distinct_messages_and_240_calls():
     messages = [m for group in check.MESSAGES.values() for m in group]
     assert len(messages) == len(set(messages)) == 40
     assert {len(g) for g in check.MESSAGES.values()} == {10}
-    assert len(messages) * check.REPEATS * len(check.ARMS) == 240
+    assert {len(arms) for arms in check.PLANS.values()} == {2}
+    assert len(messages) * check.REPEATS * 2 == 240
 
 
 @pytest.mark.parametrize(
@@ -221,3 +222,70 @@ def test_the_ollama_run_can_stand_in_another_model(tmp_path, monkeypatch):
     assert asked == {("qwen2.5:3b", "qwen2.5:3b")}
     assert json.loads(out.read_text())["model_requested"] == "qwen2.5:3b"
     assert Config.LLM_FAST_MODEL == "llama3.2:3b"
+
+
+def test_the_candidate_is_the_new_question_without_the_example(monkeypatch):
+    sent = {}
+    for arm, (on, drop) in check.PLANS["no-example"].items():
+        monkeypatch.setattr(Config, check.FLAG, on)
+        client = _Client(['{"goal_congruence": -0.4}'])
+        asyncio.run(check.read_once(client, "My dog died.", drop))
+        sent[arm] = client.prompts[0]
+
+    monkeypatch.setattr(Config, check.FLAG, False)
+    app = _Client(['{"goal_congruence": 0.1}'])
+    asyncio.run(check.read_once(app, "My dog died."))
+    assert sent["current"] == app.prompts[0]
+
+    candidate = sent["candidate"]
+    assert 'User statement: "My dog died."' in candidate
+    assert "How are things going for the user" in candidate
+    assert candidate.endswith(check.NO_EXAMPLE_INSTRUCTION)
+    assert "{" not in candidate and check.EXAMPLE_HEADING not in candidate
+    # Only the tail differs from the app's own prompt with the flag on.
+    monkeypatch.setattr(Config, check.FLAG, True)
+    flagged = _Client(['{"goal_congruence": 0.1}'])
+    asyncio.run(check.read_once(flagged, "My dog died."))
+    head = flagged.prompts[0].split(check.EXAMPLE_HEADING)[0]
+    assert candidate == head + check.NO_EXAMPLE_INSTRUCTION
+
+
+def test_a_prompt_without_the_heading_is_refused():
+    with pytest.raises(ValueError, match="no 'Output JSON ONLY:'"):
+        check.without_example("score this")
+
+
+def test_the_candidate_plan_is_judged_on_the_candidate(monkeypatch):
+    class Reads(_Client):
+        async def generate(self, prompt, **kwargs):
+            self.prompts.append(prompt)
+            statement = prompt.split('User statement: "')[1].split('"\n')[0]
+            group = next(g for g, m in check.MESSAGES.items() if statement in m)
+            if check.EXAMPLE_HEADING in prompt:
+                return json.dumps(check.EXAMPLE_ANSWER)
+            return json.dumps({"goal_congruence": GOOD[group]})
+
+    client = Reads()
+    rows = asyncio.run(check.collect(client, plan="no-example"))
+    result = check.score(rows, "no-example")
+
+    assert len(rows) == len(client.prompts) == 240
+    assert list(result["arms"]) == ["current", "candidate"]
+    assert result["verdict"] == "pass"
+    current = result["arms"]["current"]
+    assert [g["copied_example"] for g in current.values()] == [30] * 4
+    assert current["hostile"]["passes"] is False
+    assert Config.APPRAISAL_USER_FEELING_ENABLED is False
+
+
+def test_main_runs_the_named_plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(check.design, "pin_problems", lambda arm: [])
+    monkeypatch.setattr(Config, "LLM_FAST_MODEL", "llama3.2:3b")
+    monkeypatch.setattr(check, "OllamaClient", _FakeOllama)
+    out = tmp_path / "r.json"
+    args = ["--out", str(out), "--provider", "ollama", "--plan", "no-example"]
+
+    assert check.main(args) == 1
+    record = json.loads(out.read_text())
+    assert record["plan"] == "no-example"
+    assert {r["arm"] for r in record["readings"]} == {"current", "candidate"}

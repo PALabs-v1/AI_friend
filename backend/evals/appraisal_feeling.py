@@ -15,6 +15,11 @@ Each reading keeps the model's raw reply. The prompt ends with an example
 answer, and a model can copy it back; the table counts readings equal to it.
 The counts are reported only and do not change the verdict.
 
+Two comparisons (`--plan`). `wording` (default) is the one above. `no-example`
+(D-106) sends the app's current prompt beside a candidate: the D-101 question
+with the example answer replaced by an instruction. The candidate exists only
+here, not in the app. The same pass rule judges the second arm of either plan.
+
 Run from backend/, with an empty env file so only code defaults apply:
 
     : > /somewhere/empty.env
@@ -51,7 +56,16 @@ from evals.brainbench.baseline.slice4_codex import (
 )
 
 FLAG = "APPRAISAL_USER_FEELING_ENABLED"
-ARMS = {"old": False, "new": True}
+# plan -> arm -> (flag value, drop the example). The second arm is judged.
+PLANS = {
+    "wording": {"old": (False, False), "new": (True, False)},
+    "no-example": {"current": (False, False), "candidate": (True, True)},
+}
+EXAMPLE_HEADING = "Output JSON ONLY:"
+# What the candidate says instead, indented like the rest of the app's prompt.
+NO_EXAMPLE_INSTRUCTION = """Reply with one JSON object and nothing else. Its keys are
+        goal_congruence, norm_alignment and expectedness. Give each key
+        your own score for this statement."""
 MODEL = "gpt-6-luna"
 REPEATS = 3
 CONCURRENCY = 4
@@ -136,14 +150,25 @@ class _Recording(AppraisalEngine):
         return result
 
 
+def without_example(prompt: str) -> str:
+    """The app's prompt with everything from the example heading on replaced."""
+    head, found, _ = prompt.rpartition(EXAMPLE_HEADING)
+    if not found:
+        raise ValueError(f"the appraisal prompt has no {EXAMPLE_HEADING!r}")
+    return head + NO_EXAMPLE_INSTRUCTION
+
+
 class _Watched:
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, drop_example: bool = False) -> None:
         self.client = client
+        self.drop_example = drop_example
         self.prompt = ""
         self.reply = ""
         self.failed = False
 
     async def generate(self, prompt, **kwargs):
+        if self.drop_example:
+            prompt = without_example(prompt)
         self.prompt = prompt
         reply = await self.client.generate(prompt, **kwargs)
         self.reply = reply
@@ -151,11 +176,13 @@ class _Watched:
         return reply
 
 
-async def read_once(client: Any, message: str) -> dict[str, Any]:
+async def read_once(
+    client: Any, message: str, drop_example: bool = False
+) -> dict[str, Any]:
     """One reading through the product path, retrying failed calls."""
     for attempt in range(1, ATTEMPTS + 1):
         engine = _Recording(identity_core_values=[])
-        watched = _Watched(client)
+        watched = _Watched(client, drop_example)
         await engine.appraise_semantic_drift(message, watched, {})
         if getattr(client, "breach", None):
             raise RuntimeError(client.breach)
@@ -170,7 +197,9 @@ async def read_once(client: Any, message: str) -> dict[str, Any]:
 
 
 async def collect(
-    client: Any, report: Callable[[str], None] = lambda line: None
+    client: Any,
+    report: Callable[[str], None] = lambda line: None,
+    plan: str = "wording",
 ) -> list[dict[str, Any]]:
     """Every reading. The two prompts alternate so neither gets a quieter hour.
 
@@ -179,17 +208,18 @@ async def collect(
     """
     gate = asyncio.Semaphore(CONCURRENCY)
     rows: list[dict[str, Any]] = []
-    total = len(ARMS) * REPEATS * sum(map(len, MESSAGES.values()))
+    arms = PLANS[plan]
+    total = len(arms) * REPEATS * sum(map(len, MESSAGES.values()))
 
     async def one(arm: str, group: str, message: str, repeat: int) -> None:
         async with gate:
-            reading = await read_once(client, message)
+            reading = await read_once(client, message, arms[arm][1])
         rows.append(
             {"arm": arm, "group": group, "message": message, "repeat": repeat} | reading
         )
 
     for repeat in range(REPEATS):
-        for arm, on in ARMS.items():
+        for arm, (on, _) in arms.items():
             with patch.object(Config, FLAG, on):
                 await asyncio.gather(
                     *(
@@ -203,8 +233,8 @@ async def collect(
     return rows
 
 
-def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Per-group counts for each prompt, and the verdict on the new one.
+def score(rows: list[dict[str, Any]], plan: str = "wording") -> dict[str, Any]:
+    """Per-group counts for each prompt, and the verdict on the plan's second arm.
 
     No verdict unless every message has all its readings under both prompts.
     """
@@ -221,9 +251,10 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if "norm_alignment" in row:
             norms.setdefault(key[:2], []).append(row["norm_alignment"])
 
+    judged = list(PLANS[plan])[-1]
     complete = all(
         len(values.get((arm, group, message), [])) == REPEATS
-        for arm in ARMS
+        for arm in PLANS[plan]
         for group, messages in MESSAGES.items()
         for message in messages
     )
@@ -231,7 +262,7 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
         return {"verdict": "incomplete", "arms": {}}
 
     arms: dict[str, Any] = {}
-    for arm in ARMS:
+    for arm in PLANS[plan]:
         arms[arm] = {}
         for group, messages in MESSAGES.items():
             met, needed = PASS_RULE[group]
@@ -251,7 +282,7 @@ def score(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 "message_means": means,
                 "copied_example": copied.get((arm, group), 0),
             }
-    passed = all(group["passes"] for group in arms["new"].values())
+    passed = all(group["passes"] for group in arms[judged].values())
     return {"verdict": "pass" if passed else "fail", "arms": arms}
 
 
@@ -271,7 +302,7 @@ def table(result: dict[str, Any]) -> str:
         for group, g in groups.items():
             norm = g["mean_norm_alignment"]
             lines.append(
-                f"{arm:3s} {group:9s} {g['met']:2d}/{g['of']} (needs {g['needed']})"
+                f"{arm:9s} {group:9s} {g['met']:2d}/{g['of']} (needs {g['needed']})"
                 f"  mean goal_congruence {g['mean_goal_congruence']:+.3f}"
                 f"  mean norm_alignment {'n/a' if norm is None else f'{norm:+.3f}'}"
                 f"  example copied {g['copied_example']}/{g['of'] * REPEATS}"
@@ -295,7 +326,10 @@ def ollama_client(args: argparse.Namespace) -> tuple[Any, dict[str, Any]]:
 
 
 async def run_calls(
-    client: Any, record: dict[str, Any], report: Callable[[str], None]
+    client: Any,
+    record: dict[str, Any],
+    report: Callable[[str], None],
+    plan: str = "wording",
 ) -> None:
     """Every call, plus what the Ollama client can say about what answered."""
     try:
@@ -303,9 +337,9 @@ async def run_calls(
             record["model_installed"] = await client.get_model_provenance()
             # The appraisal asks for `LLM_FAST_MODEL`, whatever the client holds.
             with patch.object(Config, "LLM_FAST_MODEL", client.model):
-                record["readings"] = await collect(client, report)
+                record["readings"] = await collect(client, report, plan)
         else:
-            record["readings"] = await collect(client, report)
+            record["readings"] = await collect(client, report, plan)
         if isinstance(client, OllamaClient) and client.request_provenance:
             last = client.request_provenance[-1]
             record["request"] = {
@@ -326,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
         "--model", help=f"default {MODEL} for codex, LLM_FAST_MODEL for ollama"
     )
     parser.add_argument("--codex", default="codex")
+    parser.add_argument("--plan", choices=tuple(PLANS), default="wording")
     args = parser.parse_args(argv)
 
     problems = design.pin_problems("current")
@@ -345,14 +380,15 @@ def main(argv: list[str] | None = None) -> int:
         "commit": _git("rev-parse", "HEAD"),
         "uncommitted_changes": bool(_git("status", "--porcelain", "-uno")),
         "provider": args.provider,
+        "plan": args.plan,
         **identity,
         "repeats": REPEATS,
         "started": datetime.now(UTC).isoformat(),
     }
-    asyncio.run(run_calls(client, record, report))
+    asyncio.run(run_calls(client, record, report, args.plan))
     record["finished"] = datetime.now(UTC).isoformat()
     record["attempts"] = sum(r["attempts"] for r in record["readings"])
-    record["result"] = score(record["readings"])
+    record["result"] = score(record["readings"], args.plan)
     design.atomic_write_json(args.out, record)
     print(table(record["result"]))
     return {"pass": 0, "fail": 1}.get(record["result"]["verdict"], 2)

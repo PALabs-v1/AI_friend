@@ -74,7 +74,7 @@ The prompt ends with an example answer: `goal_congruence` 0.0, `norm_alignment` 
 - On `llama3.2:3b` the new wording made copying more common. Hostile messages came back as the example 26 times in 30, against 8 under the old wording. That, more than a changed judgement, is the drop from 10 to 3.
 - On neutral messages the example is also a correct answer, so copying and judging cannot be told apart there.
 
-**Not known:** the raw replies were not saved in these runs. The numbers could be the model's whole answer, or the example repeated before an answer, since the parser takes the first JSON block that names a score. The check now saves each raw reply and counts copies.
+The raw replies were not saved in these runs, so 20 more calls were made to see them: five messages, both wordings, both models ([`raw-replies.json`](raw-replies.json)). In all 20 the whole reply was one JSON object with the three keys and nothing before or after it, so the app read the replies correctly. 18 were the example exactly (`qwen2.5:3b` 10 of 10, `llama3.2:3b` 8 of 10). The other two were `llama3.2:3b` changing one or two of the numbers. The check now saves each raw reply and counts copies.
 
 ### What this means for the app
 
