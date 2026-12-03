@@ -1,0 +1,351 @@
+{
+  "manifest": {
+    "design": {
+      "seeds": [
+        1000,
+        1001,
+        1002,
+        1003,
+        1004
+      ],
+      "repeats": 5,
+      "turns": 60,
+      "max_turns": null
+    },
+    "arms": {
+      "current": {
+        "settings_fingerprint": "27e2c20123c7df4f",
+        "code_tree": "a5dd49c4f723-a6120a50ca6d-487190d47af1",
+        "model": "gpt-6-luna",
+        "cli_version": "codex-cli 0.167.1",
+        "embedder": "slice4-stand-in-hashed-words-v1"
+      },
+      "shuffled": {
+        "settings_fingerprint": "27e2c20123c7df4f",
+        "code_tree": "a5dd49c4f723-a6120a50ca6d-487190d47af1",
+        "model": "gpt-6-luna",
+        "cli_version": "codex-cli 0.167.1",
+        "embedder": "slice4-stand-in-hashed-words-v1"
+      }
+    },
+    "probes": [
+      {
+        "time_utc": "2026-12-01T15:11:59.278241+00:00",
+        "cli_version": "codex-cli 0.167.1",
+        "model_requested": "gpt-6-luna",
+        "models_reported": [],
+        "warnings": []
+      },
+      {
+        "time_utc": "2026-12-01T16:17:53.105262+00:00",
+        "cli_version": "codex-cli 0.167.1",
+        "model_requested": "gpt-6-luna",
+        "models_reported": [],
+        "warnings": []
+      },
+      {
+        "time_utc": "2026-12-02T15:38:05.769393+00:00",
+        "cli_version": "codex-cli 0.167.1",
+        "model_requested": "gpt-6-luna",
+        "models_reported": [],
+        "warnings": []
+      },
+      {
+        "time_utc": "2026-12-03T05:00:59.906758+00:00",
+        "cli_version": "codex-cli 0.167.1",
+        "model_requested": "gpt-6-luna",
+        "models_reported": [],
+        "warnings": []
+      },
+      {
+        "time_utc": "2026-12-03T07:35:37.299128+00:00",
+        "cli_version": "codex-cli 0.167.1",
+        "model_requested": "gpt-6-luna",
+        "models_reported": [],
+        "warnings": []
+      }
+    ]
+  },
+  "arms": {
+    "current": {
+      "runs_expected": 25,
+      "runs_by_state": {
+        "ok": 25
+      },
+      "invalid_runs": [],
+      "repeated_runs_archived": [
+        "seed1001_rep1.1.json",
+        "seed1001_rep1.2.json",
+        "seed1002_rep1.1.json",
+        "seed1002_rep1.2.json",
+        "seed1003_rep3.1.json",
+        "seed1003_rep3.2.json",
+        "seed1004_rep3.1.json",
+        "seed1004_rep3.2.json"
+      ],
+      "spent_including_archived": {
+        "runs": 33,
+        "attempts": 7168,
+        "retries": 7,
+        "failed_attempts": 10,
+        "attempts_with_cli_notices": 629
+      },
+      "attempts": 6756,
+      "calls": 6755,
+      "retries": 1,
+      "cancelled_attempts": 12,
+      "failed_attempts": 1,
+      "unrecovered_calls": 0,
+      "complete_repeats": 5,
+      "repeats_left_out": [],
+      "pooled_by_repeat": [
+        {
+          "repeat": 0,
+          "positive_mean_delta": 0.0258,
+          "negative_mean_delta": 0.0003,
+          "cliffs_delta": 0.2935,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 1,
+          "positive_mean_delta": 0.0273,
+          "negative_mean_delta": -0.0064,
+          "cliffs_delta": 0.3662,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 2,
+          "positive_mean_delta": 0.0322,
+          "negative_mean_delta": -0.0214,
+          "cliffs_delta": 0.413,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 3,
+          "positive_mean_delta": 0.0282,
+          "negative_mean_delta": -0.0106,
+          "cliffs_delta": 0.4026,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 4,
+          "positive_mean_delta": 0.0207,
+          "negative_mean_delta": 0.0084,
+          "cliffs_delta": 0.1325,
+          "n_positive": 35,
+          "n_negative": 11
+        }
+      ],
+      "pooled_delta_mean": 0.3216,
+      "pooled_noise_band": 0.2805,
+      "pooled_delta_mean_excluding_unrecovered_turns": 0.3216,
+      "per_seed": {
+        "1000": {
+          "deltas": [
+            0.3333,
+            0.4286,
+            0.7143,
+            0.8095,
+            0.3333
+          ],
+          "mean": 0.5238,
+          "noise_band": 0.4762
+        },
+        "1001": {
+          "deltas": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "mean": 1.0,
+          "noise_band": 0.0
+        },
+        "1002": {
+          "deltas": [
+            -0.5,
+            -0.25,
+            -0.75,
+            -0.5,
+            -0.5
+          ],
+          "mean": -0.5,
+          "noise_band": 0.5
+        },
+        "1003": {
+          "deltas": [
+            0.2,
+            0.4,
+            0.2,
+            0.8,
+            0.0
+          ],
+          "mean": 0.32,
+          "noise_band": 0.8
+        },
+        "1004": {
+          "deltas": [
+            0.3462,
+            0.6154,
+            0.5385,
+            0.4615,
+            0.1923
+          ],
+          "mean": 0.4308,
+          "noise_band": 0.4231
+        }
+      }
+    },
+    "shuffled": {
+      "runs_expected": 25,
+      "runs_by_state": {
+        "ok": 25
+      },
+      "invalid_runs": [],
+      "repeated_runs_archived": [
+        "seed1001_rep1.1.json",
+        "seed1001_rep1.2.json",
+        "seed1002_rep1.1.json",
+        "seed1002_rep1.2.json",
+        "seed1003_rep3.1.json",
+        "seed1003_rep3.2.json",
+        "seed1004_rep3.1.json",
+        "seed1004_rep3.2.json"
+      ],
+      "spent_including_archived": {
+        "runs": 33,
+        "attempts": 7145,
+        "retries": 0,
+        "failed_attempts": 0,
+        "attempts_with_cli_notices": 646
+      },
+      "attempts": 6756,
+      "calls": 6756,
+      "retries": 0,
+      "cancelled_attempts": 13,
+      "failed_attempts": 0,
+      "unrecovered_calls": 0,
+      "complete_repeats": 5,
+      "repeats_left_out": [],
+      "pooled_by_repeat": [
+        {
+          "repeat": 0,
+          "positive_mean_delta": 0.0069,
+          "negative_mean_delta": 0.0179,
+          "cliffs_delta": -0.0026,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 1,
+          "positive_mean_delta": 0.0091,
+          "negative_mean_delta": 0.019,
+          "cliffs_delta": -0.039,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 2,
+          "positive_mean_delta": -0.0001,
+          "negative_mean_delta": 0.0196,
+          "cliffs_delta": -0.1584,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 3,
+          "positive_mean_delta": 0.0103,
+          "negative_mean_delta": 0.0138,
+          "cliffs_delta": 0.1221,
+          "n_positive": 35,
+          "n_negative": 11
+        },
+        {
+          "repeat": 4,
+          "positive_mean_delta": 0.003,
+          "negative_mean_delta": 0.0238,
+          "cliffs_delta": -0.174,
+          "n_positive": 35,
+          "n_negative": 11
+        }
+      ],
+      "pooled_delta_mean": -0.0504,
+      "pooled_noise_band": 0.2961,
+      "pooled_delta_mean_excluding_unrecovered_turns": -0.0504,
+      "per_seed": {
+        "1000": {
+          "deltas": [
+            -0.1429,
+            -0.619,
+            -0.4286,
+            0.3333,
+            -0.1429
+          ],
+          "mean": -0.2,
+          "noise_band": 0.9524
+        },
+        "1001": {
+          "deltas": [
+            -1.0,
+            1.0,
+            1.0,
+            1.0,
+            -1.0
+          ],
+          "mean": 0.2,
+          "noise_band": 2.0
+        },
+        "1002": {
+          "deltas": [
+            -0.5,
+            -0.25,
+            -0.25,
+            0.0,
+            -0.5
+          ],
+          "mean": -0.3,
+          "noise_band": 0.5
+        },
+        "1003": {
+          "deltas": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "mean": 1.0,
+          "noise_band": 0.0
+        },
+        "1004": {
+          "deltas": [
+            -0.0769,
+            -0.1538,
+            -0.4615,
+            -0.2308,
+            -0.4615
+          ],
+          "mean": -0.2769,
+          "noise_band": 0.3846
+        }
+      }
+    }
+  },
+  "comparisons": {
+    "baseline": {
+      "arms": [
+        "current",
+        "shuffled"
+      ],
+      "delta_minus_control": 0.3719,
+      "larger_noise_band": 0.2961,
+      "void_threshold": 0.165,
+      "verdict": "void_not_measurable_at_this_tier"
+    }
+  }
+}

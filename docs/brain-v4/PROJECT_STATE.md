@@ -5,8 +5,8 @@
 ```yaml
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
-status: in-progress # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: slice 4 full run in progress on the Linux machine from 36 of 50 runs (D-097); health check, summary and report follow at 50; see results/slice-04/baseline/HARNESS.md
+status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
+blocked_on: Aniket's choice of what to do after the slice 4 baseline came out not measurable (D-098); see results/slice-04/baseline/RESULTS.md
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-03
@@ -35,7 +35,7 @@ needed for now; the existing optional provider has not been removed.
 | 0, 1, 6, 14 | Wave A landed; see 2026-10-28 log and its review findings. |
 | 2a, 13 | Harness and model-role routing landed; results in `results/slice-02a/` and `results/slice-13/`. |
 | 2b, 3 | Per-tier baseline not established here; GPU size sweep awaits hand-back. |
-| 4 | Flagged implementation landed; model-backed baseline remains unrun. Harness fixed and checked offline on 2026-12-01 (`results/slice-04/baseline/HARNESS.md`); no real-model check yet. |
+| 4 | Flagged implementation landed. Model-backed baseline run on `gpt-6-luna` on 2026-12-01 to 12-03: not measurable at this tier (D-098, `results/slice-04/baseline/RESULTS.md`). Winner comparison not run. |
 | 4b | Flagged implementation landed; model-backed measure unrun and final fixes lack re-review after two critic rounds (D-071). See `results/slice-04b/`. |
 | 5 | Flagged implementation landed. Round 2 failed, fixes were made without a third review; model-backed suite remains unrun. See `results/slice-05/`. |
 | 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 7 is where the temporal belief writer is built (D-076). Slice 9 needs its second rater identified. |
@@ -128,3 +128,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-01 | claude | 04 | The first full `gpt-6-luna` attempt counted completed calls as failed when Codex lost its connection (403, then HTTPS). Stopped on Aniket's choice (D-091): 505 attempts, no run finished. Fixed that and a stop-signal fault (the job ignored SIGINT and would have left runs calling the model). |
 | 2026-12-01 | claude | 04 | Full `gpt-6-luna` run (restarted at `bef1d38a`) stopped at 16:08 UTC with 12 of 50 runs ok: 3 calls timed out on every attempt while the machine's log showed network trouble. Resumed at 16:17 on Aniket's choice (D-092), finished files unchanged. Open: one unexplained CI test hang on `91a7f38a`; all CI checks passed on `bef1d38a`. |
 | 2026-12-01 | claude | 04 | Paused the full run on Aniket's request (D-093): 12 of 50 runs ok and copied to the research archive; clean stop with SIGTERM. Machine power off requested with the one admin command Aniket approved. |
+| 2026-12-03 | claude | 04 | Finished the `gpt-6-luna` baseline: 50 of 50 runs ok (12 and 14 on the Linux machine, 24 on a Mac). Verdict by the pre-registered rule: not measurable at this tier (noise bands 0.28 and 0.30 against a 0.165 limit). Winner arm not run. Next step is open (D-098). |

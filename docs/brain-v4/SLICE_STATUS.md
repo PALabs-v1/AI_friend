@@ -51,6 +51,12 @@ run (D-083); its setup is open (D-084). See [how to run it](results/slice-04/bas
 [review](results/slice-04/baseline/REVIEW.md). This updates the
 uncommitted-harness note below.
 
+**2026-12-03, slice 4:** the model-backed baseline ran on `gpt-6-luna`, 50 of 50
+runs. The pre-registered verdict is "not measurable at this tier": the noise
+bands (0.28 and 0.30) are above the 0.165 limit. The winner comparison has not
+run, and should not run under the current pass rule. See the
+[result](results/slice-04/baseline/RESULTS.md). This updates the slice 4 row.
+
 ## Conflicts and preservation notes
 
 - Resolved 2026-12-01 (D-076): temporal memory is wired in slices 7 and 8, not

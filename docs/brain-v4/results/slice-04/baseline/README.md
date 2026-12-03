@@ -1,5 +1,7 @@
 # Slice 4 model-backed baseline: STOPPED at the budget gate
 
+> **The baseline has since been run: see [`RESULTS.md`](RESULTS.md) (2026-12-03).**
+>
 > **Historical record from 2026-10-30. Do not run the commands below.** The harness was fixed on 2026-12-01: use [`HARNESS.md`](HARNESS.md). The findings are in [`REVIEW.md`](REVIEW.md).
 
 Written for Aniket, 2026-10-30. Status: **no baseline numbers exist.** The smoke test projected 12,300 model calls and 7.9 hours for the pre-registered design, against caps of 600 calls and 3 hours, so the full run was not started (instruction from the task: stop and report). Seeds and protocol are fixed in `prereg/slice-04-seeds.md`. Raw smoke files are in `/tmp/slice4-baseline/` (not in the repo); the compact summary is `smoke_summary.json` beside this file.

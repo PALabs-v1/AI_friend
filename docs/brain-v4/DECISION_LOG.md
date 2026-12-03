@@ -765,3 +765,10 @@ The run was restarted on the Mac and stopped after 15 minutes: calls were slow a
 **Status:** RESOLVED (2026-12-03, Aniket: "check gpu too once"; then "Move to GPU computer") · **Blocking:** no
 
 The 14 remaining runs go to the Linux machine, which has a wired link and a much faster one than the Mac had that day. The 36 finished runs were copied there into a new folder and checked file for file. This replaces D-094's choice of the Mac for what is left. The old Linux data folder still must not run, and the Mac copy is now behind. The result is still to be reported as coming from two machines. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-098: Slice 4 baseline result: not measurable at this tier
+**Status:** RECORDED (2026-12-03, from the pre-registered rule; no choice was made here) · **Blocking:** yes for the winner comparison
+
+The `gpt-6-luna` baseline finished, 50 of 50 runs `ok`. Pooled Cliff's delta: `current` 0.322, `shuffled` -0.050, with noise bands 0.281 and 0.296. Both are above the 0.165 limit, so the rule of D-050 is void. Not a pass and not a fail. Two design problems were found: too few labelled turns for the model's variation, and a pass rule that does not compare the flag with the flag-off build. What to do next is for Aniket. Details in `results/slice-04/baseline/RESULTS.md`.

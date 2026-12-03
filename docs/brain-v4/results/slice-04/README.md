@@ -2,6 +2,8 @@
 
 Written for Aniket. Status: built and merged behind `AFFECT_USER_INPUT_ENABLED` (default false); no model-backed run has happened, because the margins in `prereg/slice-04.md` are still PROPOSED (D-047). Nothing changes in production until the flag is turned on.
 
+**Update 2026-12-03:** the margins were approved (D-050) and the model-backed baseline has been run. Its verdict is "not measurable at this tier"; the winner arm has not been run. See [`baseline/RESULTS.md`](baseline/RESULTS.md). The status line above and "Not done" below are the record as of the build.
+
 ## What the flag does
 
 With the flag on and `event.event_type == "USER_MESSAGE"`, `pipeline.py` passes `event_valence(event.raw_content)` as the appraisal's `emotional_bias` instead of the stored mood (`backend/app/cognitive/event_valence.py`: a small signed lexicon with negation, intensifiers and clause boundaries; stateless; no model). Other event types keep the mood bias. The Rust and Python appraisal functions are unchanged, so their parity tests are untouched. With the flag off the code path is the old one, and the slice 2a baseline reproduces exactly (`test_flag_off_matches_recorded_slice_02a_baseline`, which runs on a clean checkout).

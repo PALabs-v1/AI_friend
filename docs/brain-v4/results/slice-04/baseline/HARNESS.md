@@ -2,7 +2,7 @@
 
 Fixed 2026-12-01 against [`REVIEW.md`](REVIEW.md) and D-077 to D-079. The design and pass rule are in [`prereg/slice-04.md`](../../../prereg/slice-04.md) and [`prereg/slice-04-seeds.md`](../../../prereg/slice-04-seeds.md).
 
-**A real smoke test ran on 2026-12-01** ([results](#real-smoke-test-2026-12-01)). The full baseline on `gpt-6-luna` was approved on 2026-12-01 (D-090); no full set has finished with a real model.
+**A real smoke test ran on 2026-12-01** ([results](#real-smoke-test-2026-12-01)). The full baseline on `gpt-6-luna` was approved on 2026-12-01 (D-090) and finished on 2026-12-03, 50 of 50 runs: see [`RESULTS.md`](RESULTS.md).
 
 ## Before a real run
 
@@ -298,6 +298,8 @@ Why the calls failed is not known: a stopped run keeps its attempt count and no 
 The Mac data folder was copied to a new folder, `full3`, on the Linux machine: 133 files, the same combined hash on both sides, and all 36 finished results matching their recorded hashes. The run clone there was clean at `bef1d38a`, with Codex 0.167.1 signed in through ChatGPT, no global instruction file, and no package installed or changed since its earlier session. The Mac's job script was renamed so that copy cannot be started by habit. Started 07:35:29 UTC, 14 runs, 4 at once.
 
 The report has to give the split by machine: 12 runs from the Linux machine, 24 from the Mac, and the rest from the Linux machine. The Linux virtualenv is Python 3.12.3 and the Mac's is 3.13.18.
+
+**Finished, 2026-12-03.** The 14 runs ended at 08:40:26 UTC with exit code 0: 840 turns, 3,767 attempts, 1 failed and retried, 0 invalid runs. The folder was copied back to the research archive, 172 files with the same combined hash on both sides, and the 36 earlier results unchanged. Scores and limits are in [`RESULTS.md`](RESULTS.md).
 
 ## Not verified
 
