@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket's approval of the second slice 4 test design (D-099), prereg/slice-04-redesign.md
+blocked_on: the appraisal prompt change (D-100), then Aniket's approval of prereg/slice-04-redesign.md before any model call
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-03

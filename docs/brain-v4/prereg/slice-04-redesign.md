@@ -1,6 +1,6 @@
 # Preregistration draft: slice 4, second design
 
-**Status: PROPOSED, not approved.** Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
+**Status: PROPOSED; the three open choices are made (D-100), the plan as a whole is not yet approved.** Written for Aniket, 2026-12-03, after the [baseline](../results/slice-04/baseline/RESULTS.md) came out not measurable. Nothing here replaces [`slice-04.md`](slice-04.md) until Aniket approves it. The baseline keeps its verdict under the old rule.
 
 **Not looked at:** what the flag-on build scores on any message, and which messages its word list reacts to. Both stay unseen until this plan is approved and committed.
 
@@ -32,11 +32,11 @@ At 4 calls at once and the baseline's typical 6 to 8 seconds a call, step 2 take
 
 **Primary:** `D` = Cliff's delta with the flag on, minus Cliff's delta with the flag off, on the same turns and readings. Cliff's delta is the baseline's measure (`user_valence_reaches_mood`, labels beyond 0.1), pooled over all seeds. Its 95% interval comes from resampling whole persona seeds, 10,000 times.
 
-**Pass:** the interval's lower end is above 0 **and** `D` is at least **L**. `L` is Aniket's to choose before step 2. Proposed: **0.147**, the "small effect" cutoff the first preregistration already named. It was defined for a single Cliff's delta, so using it for a difference is a convention, not a derivation.
+**Pass:** the interval's lower end is above 0 **and** `D` is at least **L**. `L` is **0.147** (Aniket, D-100), the "small effect" cutoff the first preregistration already named. It was defined for a single Cliff's delta, so using it for a difference is a convention, not a derivation.
 
 **Also required:** with the flag on, the score on in-order text beats the score on shuffled text, lower end of the interval above 0.
 
-**Direction check, because an ordering score can pass while mood still rises on bad news:** with the flag on, mood must rise on a smaller share of negative-labelled turns than with the flag off. Without this, "heartbroken" could still lift mood as long as good news lifted it more. A mean change below zero would be too weak a check: flag off already averages -0.006 there.
+**Also required to pass (D-100), because an ordering score can pass while mood still rises on bad news:** with the flag on, mood must rise on a smaller share of negative-labelled turns than with the flag off. Without this, "heartbroken" could still lift mood as long as good news lifted it more. A mean change below zero would be too weak a check: flag off already averages -0.006 there.
 
 **Reported, not part of the pass:** both arms' own scores; the share of negative-labelled turns where mood falls; the same measures on labels beyond 0.3 (chosen after reading the 11 negative messages of seeds 1000 to 1004).
 
@@ -62,11 +62,13 @@ Sharing readings between the arms is what makes this work: the model's own noise
 - It measures mood, not whether replies get better.
 - If the appraisal prompt changes, the recorded readings are void and step 2 runs again.
 
-## To decide before approval
+## Decided (D-100)
 
-1. **The prompt.** Finding 4 means mood can rise on plainly bad news today. Whether the flag cancels that is not known and has not been looked at. Fix the prompt first, as its own change with its own test, or test the flag against the prompt as it is?
-2. **`L`.**
-3. **The direction check:** part of the pass, or reported only.
+1. **The appraisal prompt is fixed first,** as its own change with its own test. Finding 4 means mood can rise on plainly bad news today. Whether the flag would cancel that is not known and has not been looked at.
+2. **`L` = 0.147.**
+3. **The direction check is part of the pass.**
+
+Because the prompt will change, the figures above describe the old prompt's readings. The precision estimate has to be read as a guide, and the validity gate uses the old prompt's recorded readings, which test the replay code and not the new prompt. This plan is put to Aniket again once the prompt change is in, before any call in step 2.
 
 ## Reproduce the figures
 

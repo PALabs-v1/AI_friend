@@ -779,3 +779,10 @@ The `gpt-6-luna` baseline finished, 50 of 50 runs `ok`. Pooled Cliff's delta: `c
 **Status:** RESOLVED for drafting (2026-12-03, Aniket: "can't we increase the limit?"; then "Redesign, then decide") · **Blocking:** yes for any further slice 4 model call
 
 A draft is in `prereg/slice-04-redesign.md`, marked PROPOSED. It records the model's reading of each message once and replays flag off and flag on through the same code. No model was called and the flag-on result was not computed while drafting. Open for Aniket: whether to fix the appraisal prompt first, the minimum effect `L`, and whether the direction check is part of the pass.
+
+---
+
+## D-100: Fix the appraisal prompt first; the new test's bar and bad-news check
+**Status:** RESOLVED (2026-12-03, Aniket: "Fix the prompt first", "0.147", "Required to pass") · **Blocking:** yes for slice 4 model calls until the prompt change is in
+
+The model's appraisal prompt asks whether a message is friendly or hostile, so mood rose on "I'm heartbroken" in all 5 baseline runs. It is changed before the slice 4 flag is tested, as its own change with its own test. In the second test design, `L` is 0.147 and mood rising on a smaller share of negative-labelled turns is required to pass. The plan as a whole is approved separately, before any call.
