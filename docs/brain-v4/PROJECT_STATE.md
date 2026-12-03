@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: nothing for the model-free slice 4 test (D-103), which is being built and run; no slice 4 model calls
+blocked_on: Aniket's decision on what to do with AFFECT_USER_INPUT_ENABLED after the model-free pass (results/slice-04/no-model/RESULTS.md); no slice 4 model calls
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-03

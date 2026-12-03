@@ -1,6 +1,6 @@
 # Preregistration: slice 4 without a model
 
-**Status: APPROVED (Aniket, 2026-12-03, D-103), committed before any run code.** Written for Aniket after D-102. It replaces the 3,400-call draft ([`slice-04-redesign.md`](slice-04-redesign.md)).
+**Status: RUN, passed (2026-12-03); [result](../results/slice-04/no-model/RESULTS.md).** Approved by Aniket (D-103) and committed before any run code. Written for Aniket after D-102. It replaces the 3,400-call draft ([`slice-04-redesign.md`](slice-04-redesign.md)).
 
 **Not looked at:** what the flag-on build scores on any of these messages, and which of them its word list reacts to. Both stay unseen until this plan is approved and committed.
 

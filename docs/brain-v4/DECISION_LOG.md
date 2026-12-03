@@ -813,3 +813,5 @@ The 3,400-call test is dropped. The flag is tested where no model appraisal runs
 **Status:** RESOLVED (2026-12-03, Aniket: "Score each message", "Run it") · **Blocking:** no
 
 `prereg/slice-04-no-model.md` is approved as written. The bad-news rule reads the word list's score of each negative-labelled turn, and replaces the D-100 check for this test. The 40 plain messages are reported and do not decide the verdict.
+
+**Result (2026-12-03):** pass on all three rules (0.440, 0.474, 0.248). The word list reads about a quarter of positive and negative messages. The flag stays off pending a further decision (`results/slice-04/no-model/RESULTS.md`).

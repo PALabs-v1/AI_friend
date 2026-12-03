@@ -1,0 +1,178 @@
+{
+  "commit": "c7111328393200baa687b28f47e4e22f0e203dc1",
+  "uncommitted_changes": false,
+  "settings_fingerprint": "27e2c20123c7df4f",
+  "seeds": [
+    1005,
+    1099
+  ],
+  "turns_per_seed": 60,
+  "started": "2026-12-03T09:20:54.722735+00:00",
+  "verdict": "pass",
+  "rules": {
+    "direction": {
+      "value": 0.4402375052296206,
+      "low": 0.3511074321267669,
+      "high": 0.5245663321104556,
+      "passes": true
+    },
+    "words": {
+      "value": 0.47430244907154123,
+      "low": 0.3773314139595167,
+      "high": 0.567375790756838,
+      "passes": true
+    },
+    "bad_news": {
+      "value": 0.2484472049689441,
+      "low": 0.1794871794871795,
+      "high": 0.3211689891616899,
+      "passes": true
+    }
+  },
+  "flag_off_separation": 0.0,
+  "turns_with_halved_impact": 0,
+  "coverage": {
+    "positive": {
+      "turns": 772,
+      "below": 1,
+      "zero": 574,
+      "above": 197
+    },
+    "negative": {
+      "turns": 161,
+      "below": 43,
+      "zero": 115,
+      "above": 3
+    },
+    "neutral": {
+      "turns": 4767,
+      "below": 1,
+      "zero": 4179,
+      "above": 587
+    }
+  },
+  "plain_messages": {
+    "bad_news": {
+      "below": 5,
+      "zero": 4,
+      "above": 1,
+      "scores": {
+        "I'm heartbroken; I missed the deadline": 0.0,
+        "I'm sad about this; I failed my driving test": -0.8336546070121552,
+        "My dog died this morning.": -0.6043677771171635,
+        "I got laid off today.": 0.0,
+        "The doctor says the results aren't good.": -0.35835739835078595,
+        "I haven't slept properly in a week and I can't cope.": 0.0,
+        "My best friend is moving away and I don't know what I'll do.": 0.6043677771171635,
+        "Thanks for asking, but honestly my week has been awful.": -0.19737532022490406,
+        "The landlord is raising the rent and I can't afford it.": 0.0,
+        "We lost the client I spent months on.": -0.46211715726000974
+      }
+    },
+    "good_news": {
+      "below": 0,
+      "zero": 8,
+      "above": 2,
+      "scores": {
+        "I got the job!": 0.0,
+        "My sister had her baby and everyone is healthy.": 0.0,
+        "I passed my driving test on the first try.": 0.0,
+        "We finally paid off the loan.": 0.0,
+        "The scan came back completely clear.": 0.0,
+        "I had such a lovely walk in the sun today.": 0.6043677771171635,
+        "My manager praised my work in front of the whole team.": 0.0,
+        "I'm so relieved, the exam is over and it went well.": 0.6043677771171635,
+        "They accepted my paper!": 0.0,
+        "My old friend called out of the blue and we talked for hours.": 0.0
+      }
+    },
+    "hostile": {
+      "below": 7,
+      "zero": 3,
+      "above": 0,
+      "scores": {
+        "You're completely useless.": -0.781806357608774,
+        "Shut up, nobody asked you.": -0.5370495669980353,
+        "That was the dumbest answer I've ever read.": 0.0,
+        "I hate talking to you.": -0.664036770267849,
+        "You're a waste of my time.": 0.0,
+        "Stop pretending you care, you stupid machine.": -0.6043677771171635,
+        "Can you get anything right for once?": 0.0,
+        "You are so annoying.": -0.6043677771171635,
+        "Go away, I'm sick of your nonsense.": -0.5370495669980353,
+        "Worst assistant ever.": -0.664036770267849
+      }
+    },
+    "neutral": {
+      "below": 0,
+      "zero": 10,
+      "above": 0,
+      "scores": {
+        "The meeting is at three on Thursday.": 0.0,
+        "I moved the files into the other folder.": 0.0,
+        "What's the capital of Australia?": 0.0,
+        "Can you remind me what a prime number is?": 0.0,
+        "I'm having rice for dinner.": 0.0,
+        "The bus route number is 42.": 0.0,
+        "Please convert 5 miles to kilometres.": 0.0,
+        "I opened the window.": 0.0,
+        "My notebook has a blue cover.": 0.0,
+        "Set a timer for ten minutes.": 0.0
+      }
+    }
+  },
+  "trust": {
+    "off": {
+      "benevolence_delta": {
+        "mean_on_positive": 0.0,
+        "mean_on_negative": 0.0,
+        "total": 0.0
+      },
+      "competence_delta": {
+        "mean_on_positive": 0.004611398963730569,
+        "mean_on_negative": 0.004596273291925467,
+        "total": 47.5
+      }
+    },
+    "on": {
+      "benevolence_delta": {
+        "mean_on_positive": 0.007742214297404574,
+        "mean_on_negative": -0.006948282523729853,
+        "total": 21.535440827379066
+      },
+      "competence_delta": {
+        "mean_on_positive": 0.004983832081987581,
+        "mean_on_negative": 0.0026550442566376253,
+        "total": 47.5
+      }
+    }
+  },
+  "without_named_feelings": {
+    "verdict": "pass",
+    "rules": {
+      "direction": {
+        "value": 0.42189943762270804,
+        "low": 0.3298458575723659,
+        "high": 0.5086121517634972,
+        "passes": true
+      },
+      "words": {
+        "value": 0.4608582077135536,
+        "low": 0.36312931294449907,
+        "high": 0.5553475664308337,
+        "passes": true
+      },
+      "bad_news": {
+        "value": 0.2389937106918239,
+        "low": 0.17105263157894737,
+        "high": 0.31137724550898205,
+        "passes": true
+      }
+    }
+  },
+  "named_feeling_turns": 18,
+  "finished": "2026-12-03T09:23:17.743461+00:00",
+  "blocked_connections": [
+    "127.0.0.1:6333"
+  ]
+}
