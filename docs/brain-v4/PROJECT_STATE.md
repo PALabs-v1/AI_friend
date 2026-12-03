@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: the llama3.2:3b check of the appraisal wording (D-104); slice 4 is closed with its flag off
+blocked_on: Aniket saying the GPU computer is free for the local-model wording check (D-105); slice 4 is closed with its flag off
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-03

@@ -157,6 +157,7 @@ class _FakeOllama(check.OllamaClient):
 
 def test_the_ollama_run_uses_the_apps_client_and_model(tmp_path, monkeypatch):
     monkeypatch.setattr(check.design, "pin_problems", lambda arm: [])
+    monkeypatch.setattr(Config, "LLM_FAST_MODEL", "llama3.2:3b")
     monkeypatch.setattr(check, "OllamaClient", _FakeOllama)
     out = tmp_path / "r.json"
 
@@ -170,13 +171,22 @@ def test_the_ollama_run_uses_the_apps_client_and_model(tmp_path, monkeypatch):
     assert "cli_version" not in record
 
 
-def test_the_ollama_run_refuses_another_model(tmp_path, monkeypatch, capsys):
+def test_the_ollama_run_can_stand_in_another_model(tmp_path, monkeypatch):
     monkeypatch.setattr(check.design, "pin_problems", lambda arm: [])
     # A checkout's .env may set the model, and no test may reach a real server.
     monkeypatch.setattr(Config, "LLM_FAST_MODEL", "llama3.2:3b")
-    monkeypatch.setattr(check, "OllamaClient", _FakeOllama)
+    asked = set()
+
+    class Fake(_FakeOllama):
+        async def generate(self, prompt, **kwargs):
+            asked.add((self.model, kwargs["model"]))
+            return json.dumps({"goal_congruence": 0.0})
+
+    monkeypatch.setattr(check, "OllamaClient", Fake)
     out = tmp_path / "r.json"
     args = ["--out", str(out), "--provider", "ollama", "--model", "qwen2.5:3b"]
-    assert check.main(args) == 2
-    assert "cannot change it" in capsys.readouterr().err
-    assert not out.exists()
+
+    assert check.main(args) == 1
+    assert asked == {("qwen2.5:3b", "qwen2.5:3b")}
+    assert json.loads(out.read_text())["model_requested"] == "qwen2.5:3b"
+    assert Config.LLM_FAST_MODEL == "llama3.2:3b"

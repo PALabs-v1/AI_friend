@@ -7,15 +7,16 @@ below applies to the new prompt only and was committed before the first call;
 the original prompt is reported beside it.
 
 Two providers: `codex` (the slice 4 harness's isolated Codex client) and
-`ollama` (the app's own `OllamaClient` and `LLM_FAST_MODEL`, with the options
-the app sends).
+`ollama` (the app's own `OllamaClient`, with the options the app sends). For
+`ollama`, `--model` stands in for `LLM_FAST_MODEL`; without it the code
+default is used.
 
 Run from backend/, with an empty env file so only code defaults apply:
 
     : > /somewhere/empty.env
     AI_FRIEND_ENV_PATH=/somewhere/empty.env \\
         python -m evals.appraisal_feeling --out /somewhere/results.json
-    ... add `--provider ollama` for the app's default local model.
+    ... add `--provider ollama [--model qwen2.5:3b]` for a local model.
 
 Exit status: 0 pass, 1 fail, 2 refused or incomplete (no verdict).
 """
@@ -273,10 +274,8 @@ def codex_client(args: argparse.Namespace) -> tuple[Any, dict[str, Any]]:
 
 
 def ollama_client(args: argparse.Namespace) -> tuple[Any, dict[str, Any]]:
-    """The app's client. The appraisal always asks for `LLM_FAST_MODEL`."""
-    model = Config.LLM_FAST_MODEL
-    if args.model not in (None, model):
-        raise ValueError(f"the app appraises with {model}; --model cannot change it")
+    """The app's client, for the model the app would be configured with."""
+    model = args.model or Config.LLM_FAST_MODEL
     client = OllamaClient(base_url=Config.OLLAMA_URL, model=model)
     return client, {"model_requested": model}
 
@@ -288,7 +287,11 @@ async def run_calls(
     try:
         if isinstance(client, OllamaClient):
             record["model_installed"] = await client.get_model_provenance()
-        record["readings"] = await collect(client, report)
+            # The appraisal asks for `LLM_FAST_MODEL`, whatever the client holds.
+            with patch.object(Config, "LLM_FAST_MODEL", client.model):
+                record["readings"] = await collect(client, report)
+        else:
+            record["readings"] = await collect(client, report)
         if isinstance(client, OllamaClient) and client.request_provenance:
             last = client.request_provenance[-1]
             record["request"] = {
@@ -305,7 +308,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--provider", choices=("codex", "ollama"), default="codex")
-    parser.add_argument("--model", help=f"codex only; default {MODEL}")
+    parser.add_argument(
+        "--model", help=f"default {MODEL} for codex, LLM_FAST_MODEL for ollama"
+    )
     parser.add_argument("--codex", default="codex")
     args = parser.parse_args(argv)
 
@@ -316,13 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.out.exists():
         print(f"refused: {args.out} already exists", file=sys.stderr)
         return 2
-    try:
-        client, identity = (
-            ollama_client if args.provider == "ollama" else codex_client
-        )(args)
-    except ValueError as exc:
-        print(f"refused: {exc}", file=sys.stderr)
-        return 2
+    make = ollama_client if args.provider == "ollama" else codex_client
+    client, identity = make(args)
 
     def report(line: str) -> None:
         print(f"[appraisal check] {datetime.now(UTC):%H:%M:%S} {line}", flush=True)

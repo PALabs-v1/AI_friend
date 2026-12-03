@@ -822,3 +822,10 @@ The 3,400-call test is dropped. The flag is tested where no model appraisal runs
 **Status:** RESOLVED (2026-12-03, Aniket: "Keep it off", "Yes, check it") · **Blocking:** no
 
 `AFFECT_USER_INPUT_ENABLED` stays off and slice 4 is closed with its results recorded; no further slice 4 run without a new decision. The D-101 check is run again on `llama3.2:3b` through the app's own Ollama client on the GPU computer: same messages, same pass rule, about 240 local calls. This go-ahead covers that run only.
+
+---
+
+## D-105: Run the local-model wording check when the GPU computer is free, on both models
+**Status:** RESOLVED (2026-12-03, Aniket: "Wait until it's free", "Both") · **Blocking:** yes for the local-model check
+
+The GPU computer was busy with other work (94% GPU, `qwen3:4b`), and neither model needed here was installed. Nothing was started there. When Aniket says it is free: pull `llama3.2:3b` and `qwen2.5:3b`, run `evals.appraisal_feeling --provider ollama` once for each (`--model qwen2.5:3b` for the second), same messages and pass rule, about 480 local calls. `qwen2.5:3b` is what Aniket's own settings appraise with; `llama3.2:3b` is the code default. This extends D-104 to the second model.
