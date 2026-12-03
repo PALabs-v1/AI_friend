@@ -2,16 +2,20 @@
 
 40 hand-written messages, each scored 3 times with the original prompt (flag
 off) and 3 times with the new one (`APPRAISAL_USER_FEELING_ENABLED`), through
-the product's `appraise_semantic_drift` and the slice 4 harness's isolated
-Codex client. About 240 model calls. The pass rule below applies to the new
-prompt only and was committed before the first call; the original prompt is
-reported beside it.
+the product's `appraise_semantic_drift`. About 240 model calls. The pass rule
+below applies to the new prompt only and was committed before the first call;
+the original prompt is reported beside it.
+
+Two providers: `codex` (the slice 4 harness's isolated Codex client) and
+`ollama` (the app's own `OllamaClient` and `LLM_FAST_MODEL`, with the options
+the app sends).
 
 Run from backend/, with an empty env file so only code defaults apply:
 
     : > /somewhere/empty.env
     AI_FRIEND_ENV_PATH=/somewhere/empty.env \\
         python -m evals.appraisal_feeling --out /somewhere/results.json
+    ... add `--provider ollama` for the app's default local model.
 
 Exit status: 0 pass, 1 fail, 2 refused or incomplete (no verdict).
 """
@@ -33,6 +37,7 @@ from unittest.mock import patch
 
 from app.cognitive.appraisal import AppraisalEngine
 from app.config import Config
+from app.llm.ollama_client import OllamaClient
 from evals.brainbench.baseline import slice4_env as design
 from evals.brainbench.baseline.slice4_codex import (
     GENERATE_ERROR,
@@ -259,10 +264,48 @@ def table(result: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def codex_client(args: argparse.Namespace) -> tuple[Any, dict[str, Any]]:
+    env = {k: v for k, v in os.environ.items() if k not in design.KEY_VARIABLES}
+    cli = preflight(args.codex, env)
+    model = args.model or MODEL
+    client = CodexClient(model, executable=args.codex, env=env)
+    return client, {"model_requested": model, "cli_version": cli["cli_version"]}
+
+
+def ollama_client(args: argparse.Namespace) -> tuple[Any, dict[str, Any]]:
+    """The app's client. The appraisal always asks for `LLM_FAST_MODEL`."""
+    model = Config.LLM_FAST_MODEL
+    if args.model not in (None, model):
+        raise ValueError(f"the app appraises with {model}; --model cannot change it")
+    client = OllamaClient(base_url=Config.OLLAMA_URL, model=model)
+    return client, {"model_requested": model}
+
+
+async def run_calls(
+    client: Any, record: dict[str, Any], report: Callable[[str], None]
+) -> None:
+    """Every call, plus what the Ollama client can say about what answered."""
+    try:
+        if isinstance(client, OllamaClient):
+            record["model_installed"] = await client.get_model_provenance()
+        record["readings"] = await collect(client, report)
+        if isinstance(client, OllamaClient) and client.request_provenance:
+            last = client.request_provenance[-1]
+            record["request"] = {
+                k: last[k] for k in ("endpoint", "model", "options", "keep_alive")
+            }
+    finally:
+        if isinstance(client, CodexClient):
+            client.discard()
+        else:
+            await client.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--provider", choices=("codex", "ollama"), default="codex")
+    parser.add_argument("--model", help=f"codex only; default {MODEL}")
     parser.add_argument("--codex", default="codex")
     args = parser.parse_args(argv)
 
@@ -273,8 +316,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.out.exists():
         print(f"refused: {args.out} already exists", file=sys.stderr)
         return 2
-    env = {k: v for k, v in os.environ.items() if k not in design.KEY_VARIABLES}
-    cli = preflight(args.codex, env)
+    try:
+        client, identity = (
+            ollama_client if args.provider == "ollama" else codex_client
+        )(args)
+    except ValueError as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
 
     def report(line: str) -> None:
         print(f"[appraisal check] {datetime.now(UTC):%H:%M:%S} {line}", flush=True)
@@ -282,16 +330,12 @@ def main(argv: list[str] | None = None) -> int:
     record: dict[str, Any] = {
         "commit": _git("rev-parse", "HEAD"),
         "uncommitted_changes": bool(_git("status", "--porcelain", "-uno")),
-        "model_requested": args.model,
-        "cli_version": cli["cli_version"],
+        "provider": args.provider,
+        **identity,
         "repeats": REPEATS,
         "started": datetime.now(UTC).isoformat(),
     }
-    client = CodexClient(args.model, executable=args.codex, env=env)
-    try:
-        record["readings"] = asyncio.run(collect(client, report))
-    finally:
-        client.discard()
+    asyncio.run(run_calls(client, record, report))
     record["finished"] = datetime.now(UTC).isoformat()
     record["attempts"] = sum(r["attempts"] for r in record["readings"])
     record["result"] = score(record["readings"])

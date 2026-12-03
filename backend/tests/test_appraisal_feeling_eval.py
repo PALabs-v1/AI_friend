@@ -132,3 +132,51 @@ def test_the_check_refuses_unpinned_settings(tmp_path, monkeypatch, capsys):
     assert check.main(["--out", str(out)]) == 2
     assert "empty file" in capsys.readouterr().err
     assert not out.exists()
+
+
+class _FakeOllama(check.OllamaClient):
+    """The app's client class with the network call replaced."""
+
+    async def generate(self, prompt, **kwargs):
+        assert kwargs["model"] == Config.LLM_FAST_MODEL
+        assert kwargs["options_override"] == {"num_predict": 128}
+        self.request_provenance.append(
+            {
+                "endpoint": "/api/chat",
+                "model": kwargs["model"],
+                "options": {},
+                "keep_alive": "20m",
+            }
+        )
+        gc = -0.5 if "How are things going" in prompt else 0.5
+        return json.dumps({"goal_congruence": gc})
+
+    async def get_model_provenance(self, model=None):
+        return {"requested_model": self.model, "digest": "abc"}
+
+
+def test_the_ollama_run_uses_the_apps_client_and_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(check.design, "pin_problems", lambda arm: [])
+    monkeypatch.setattr(check, "OllamaClient", _FakeOllama)
+    out = tmp_path / "r.json"
+
+    assert check.main(["--out", str(out), "--provider", "ollama"]) == 1
+    record = json.loads(out.read_text())
+    assert record["provider"] == "ollama"
+    assert record["model_requested"] == Config.LLM_FAST_MODEL
+    assert record["model_installed"]["digest"] == "abc"
+    assert record["request"]["endpoint"] == "/api/chat"
+    assert len(record["readings"]) == record["attempts"] == 240
+    assert "cli_version" not in record
+
+
+def test_the_ollama_run_refuses_another_model(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(check.design, "pin_problems", lambda arm: [])
+    # A checkout's .env may set the model, and no test may reach a real server.
+    monkeypatch.setattr(Config, "LLM_FAST_MODEL", "llama3.2:3b")
+    monkeypatch.setattr(check, "OllamaClient", _FakeOllama)
+    out = tmp_path / "r.json"
+    args = ["--out", str(out), "--provider", "ollama", "--model", "qwen2.5:3b"]
+    assert check.main(args) == 2
+    assert "cannot change it" in capsys.readouterr().err
+    assert not out.exists()

@@ -60,7 +60,8 @@ The appraisal prompt has a new wording behind `APPRAISAL_USER_FEELING_ENABLED`
 (off), which [passed its model check](results/slice-04/appraisal-prompt/RESULTS.md).
 The slice 4 flag is to be tested without a model (D-102); the
 [plan](prereg/slice-04-no-model.md) is approved (D-103). It was run and
-[passed](results/slice-04/no-model/RESULTS.md); the flag is still off.
+[passed](results/slice-04/no-model/RESULTS.md). Aniket chose to keep the flag
+off and close slice 4 (D-104).
 
 ## Conflicts and preservation notes
 

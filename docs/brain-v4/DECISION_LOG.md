@@ -815,3 +815,10 @@ The 3,400-call test is dropped. The flag is tested where no model appraisal runs
 `prereg/slice-04-no-model.md` is approved as written. The bad-news rule reads the word list's score of each negative-labelled turn, and replaces the D-100 check for this test. The 40 plain messages are reported and do not decide the verdict.
 
 **Result (2026-12-03):** pass on all three rules (0.440, 0.474, 0.248). The word list reads about a quarter of positive and negative messages. The flag stays off pending a further decision (`results/slice-04/no-model/RESULTS.md`).
+
+---
+
+## D-104: Keep the slice 4 flag off; check the wording on the app's default model
+**Status:** RESOLVED (2026-12-03, Aniket: "Keep it off", "Yes, check it") · **Blocking:** no
+
+`AFFECT_USER_INPUT_ENABLED` stays off and slice 4 is closed with its results recorded; no further slice 4 run without a new decision. The D-101 check is run again on `llama3.2:3b` through the app's own Ollama client on the GPU computer: same messages, same pass rule, about 240 local calls. This go-ahead covers that run only.
