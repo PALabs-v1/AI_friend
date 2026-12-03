@@ -279,6 +279,20 @@ Started 15:37:58 UTC, 4 runs at once, with `caffeinate` holding off sleep. What 
 
 **Do not resume on the Linux machine.** Its data folder is now behind this one, and running it would make a second, diverging set.
 
+**Restart attempt, 2026-12-03 (D-096).** The checks before the start passed: the 36 finished files unchanged, the run clone clean at `bef1d38a`, Codex 0.167.1 signed in through ChatGPT, and the same Python and package versions as at the pause. The Mac ran on battery, on Aniket's choice. Stopped with `SIGTERM` at 05:16:09 UTC, 15 minutes after the start: exit code 75, no harness or Codex process left.
+
+| The 15 minutes | Value |
+|---|---|
+| Progress | 18 turns across the 4 runs, no run finished (the 2026-12-02 session averaged about 13 turns a minute) |
+| Attempts | 76, of which 21 failed; counted at 1 of 20 after 6 minutes, 5 of 27 after 8, 17 of 60 after 11 |
+| Network while running | two samples of pings to the local router lost 2.5% and 10%, averaging 52 to 58 ms |
+| Network just after the stop | one sample, no pings lost, averaging 20 ms |
+| Finished results | 36, all `ok`, files unchanged |
+
+Why the calls failed is not known: a stopped run keeps its attempt count and no record of its calls. The network is the likely cause and one clean sample does not show it is fixed. The stop was decided on speed and failure counts; no outcome was read. These 76 attempts bring those spent in stopped runs to 801.
+
+**Before the next start,** check that pings to the router are not being lost, and watch the first 5 minutes: stop again if attempts fail repeatedly or turns come far below 13 a minute. `job.log.stop-mac1` is already taken, so save this session's `job.log` as `job.log.stop-net1`.
+
 ## Not verified
 
 - Which stream the Claude CLI prints its usage-limit message on. It has been seen once for real (below): exit code 1, `You've hit your 5-hour limit · resets 7:30pm (Asia/Kolkata)`, and the harness stopped on it. Codex's limit message has not been seen; the patterns come from strings in its program.

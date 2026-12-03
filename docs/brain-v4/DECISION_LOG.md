@@ -751,3 +751,10 @@ The 38 remaining runs go to the Mac, with the same code, settings, model and Cod
 **Status:** RESOLVED (2026-12-02, Aniket: "pause for today") · **Blocking:** yes for the full run
 
 The run was stopped with 36 of 50 runs finished, all valid. The 4 runs in progress run again on resume. Resuming needs Aniket's word. The separate Codex sign-in on the Mac and the run's code clone stay until the full run is done. Details in `results/slice-04/baseline/HARNESS.md`.
+
+---
+
+## D-096: Stop the restarted run until the network is better
+**Status:** RESOLVED (2026-12-03, Aniket: "resume"; then "Start on battery", "Stop until Wi-Fi is fixed", "then we will restart later from where we started today") · **Blocking:** yes for the full run
+
+The run was restarted on the Mac and stopped after 15 minutes: calls were slow and 21 of 76 attempts failed. No run finished, so the next restart begins from the same 36 finished runs, and the 4 unfinished ones run again from turn 1. Nothing is rolled back. The next restart needs Aniket's word and a network check first. Details in `results/slice-04/baseline/HARNESS.md`.
