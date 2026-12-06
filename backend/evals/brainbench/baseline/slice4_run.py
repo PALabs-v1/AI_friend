@@ -193,7 +193,9 @@ async def run_once(args: argparse.Namespace) -> dict[str, Any]:
     }
     outcomes, error = [], None
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="slice4-run-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="slice4-run-", ignore_cleanup_errors=True
+    ) as tmp:
         with contextlib.ExitStack() as stack:
             for item in (*offline_patches(), *track_appraisals(client, appraisals)):
                 stack.enter_context(item)
@@ -230,14 +232,18 @@ async def run_once(args: argparse.Namespace) -> dict[str, Any]:
                 )
             except Exception as exc:
                 error = repr(exc)
-            # Let a background reflection finish so its calls are counted.
-            late = getattr(cognitive, "last_reflection_task", None)
-            if late is not None and not late.done():
-                try:
-                    await asyncio.wait_for(late, timeout=system2_timeout)
-                except Exception as exc:
-                    record["late_task_error"] = repr(exc)
-        await client.inner.close()
+            finally:
+                # Let a background reflection finish so its calls are counted,
+                # then drain all background tasks and close SQLite handles
+                # before TemporaryDirectory cleans up `tmp`.
+                late = getattr(cognitive, "last_reflection_task", None)
+                if late is not None and not late.done():
+                    try:
+                        await asyncio.wait_for(late, timeout=system2_timeout)
+                    except Exception as exc:
+                        record["late_task_error"] = repr(exc)
+                await service.aclose(timeout=system2_timeout)
+                await client.inner.close()
 
     record["seconds"] = round(time.monotonic() - started, 2)
     record["finished_utc"] = datetime.now(UTC).isoformat()

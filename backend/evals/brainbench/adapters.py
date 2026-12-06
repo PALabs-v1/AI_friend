@@ -24,6 +24,7 @@ Two modes (`06-benchmark-plan.md`), never merged in results:
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -138,6 +139,61 @@ class BrainBenchService:
     cognitive: CognitiveService
     llm_service: Any
     memory_store: MemoryStore
+
+    async def aclose(self, timeout: float = 30.0) -> None:
+        """Drain background cognitive/memory work and close SQLite handles
+        before temporary run directories are torn down.
+        """
+        pipeline = getattr(self.cognitive, "pipeline", None)
+        state = getattr(self.cognitive, "state", None)
+        seen: set[int] = set()
+        # Drain iteratively in case a finishing task enqueues a follow-up write.
+        while True:
+            candidates: list[Any] = [
+                getattr(pipeline, "_system2_task", None),
+                getattr(self.cognitive, "last_reflection_task", None),
+                getattr(self.cognitive, "_retrieval_warmup_task", None),
+                *tuple(getattr(state, "_background_tasks", ())),
+                *tuple(getattr(self.memory_store, "_background_tasks", ())),
+            ]
+            pending = [
+                t
+                for t in candidates
+                if t is not None and id(t) not in seen and not t.done()
+            ]
+            if not pending:
+                break
+            for t in pending:
+                seen.add(id(t))
+            done_wait, still_pending = await asyncio.wait(pending, timeout=timeout)
+            for t in done_wait:
+                try:
+                    t.result()
+                except Exception:
+                    pass
+            for t in still_pending:
+                t.cancel()
+            if still_pending:
+                await asyncio.gather(*still_pending, return_exceptions=True)
+
+        close_cognitive = getattr(self.cognitive, "close", None)
+        if callable(close_cognitive):
+            close_cognitive()
+
+        close_store = getattr(self.memory_store, "close", None)
+        if callable(close_store):
+            await close_store()
+
+        pool = getattr(self.memory_store, "pool", None)
+        conn_wrapper = getattr(pool, "connection", None)
+        raw_conn = getattr(conn_wrapper, "conn", None)
+        if raw_conn is not None:
+            lock = getattr(conn_wrapper, "_lock", None)
+            if lock is not None:
+                with lock:
+                    raw_conn.close()
+            else:
+                raw_conn.close()
 
 
 def build_cognitive_service(

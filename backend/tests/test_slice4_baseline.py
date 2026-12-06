@@ -691,3 +691,31 @@ def test_a_failed_probe_starts_nothing(fake, tmp_path, capsys):
     assert _run(fake, raw, "--arms", "current", "--seeds", "1000") == 1
     assert "usage limit" in capsys.readouterr().err
     assert not fake.calls() and not _records(raw)
+
+
+async def test_service_aclose_drains_background_writes_and_closes_sqlite(tmp_path):
+    """Regression guard for Linux CI TemporaryDirectory cleanup race:
+    MemoryStore / AgentState background tasks writing to tmp must finish and the
+    SQLite connection must close cleanly before TemporaryDirectory tears down.
+    """
+    import sqlite3
+
+    from evals.brainbench.adapters import build_cognitive_service
+
+    run_dir = tmp_path / "slice4-run"
+    service = build_cognitive_service("architecture_only", run_dir)
+    wrote: list[bool] = []
+
+    async def delayed_write():
+        await asyncio.sleep(0.02)
+        (run_dir / "late-journal.tmp").write_text("flushed")
+        wrote.append(True)
+
+    task = asyncio.create_task(delayed_write())
+    service.memory_store._background_tasks.add(task)
+    await service.aclose(timeout=5.0)
+    assert wrote == [True]
+    assert task.done()
+    # SQLite connection must be closed so rmtree cannot race open WAL handles.
+    with pytest.raises(sqlite3.ProgrammingError):
+        service.memory_store.pool.connection.conn.execute("SELECT 1")

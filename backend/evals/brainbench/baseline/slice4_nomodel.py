@@ -80,7 +80,9 @@ async def replay(
     """One conversation through a fresh real service. `order[i]` names the text
     said in slot i; ids, times and labels stay with the slot."""
     rows: list[dict[str, Any]] = []
-    with tempfile.TemporaryDirectory(prefix="slice4-nomodel-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="slice4-nomodel-", ignore_cleanup_errors=True
+    ) as tmp:
         with contextlib.ExitStack() as stack:
             for item in (
                 *offline_patches(),
@@ -88,53 +90,56 @@ async def replay(
                 patch.object(Config, "SYSTEM2_APPRAISAL_ENABLED", False),
             ):
                 stack.enter_context(item)
-            cognitive = build_cognitive_service(
-                "architecture_only", Path(tmp)
-            ).cognitive
-            state = cognitive.state.current_state
-            manual = clock.ManualClock(slots[0][3])
-            with clock.use_clock(manual):
-                for slot, (turn_id, _, label, when) in enumerate(slots):
-                    text = slots[order[slot]][1]
-                    manual.set(when)
-                    before = (state.mood, state.trust_benevolence)
-                    competence = state.trust_competence
-                    outputs = [
-                        o
-                        async for o in cognitive.process_event(
+            service = build_cognitive_service("architecture_only", Path(tmp))
+            cognitive = service.cognitive
+            try:
+                state = cognitive.state.current_state
+                manual = clock.ManualClock(slots[0][3])
+                with clock.use_clock(manual):
+                    for slot, (turn_id, _, label, when) in enumerate(slots):
+                        text = slots[order[slot]][1]
+                        manual.set(when)
+                        before = (state.mood, state.trust_benevolence)
+                        competence = state.trust_competence
+                        outputs = [
+                            o
+                            async for o in cognitive.process_event(
+                                {
+                                    "id": turn_id,
+                                    "type": "USER_MESSAGE",
+                                    "content": text,
+                                    "metadata": {},
+                                }
+                            )
+                        ]
+                        errors = [o for o in outputs if o.get("type") == "error"]
+                        vectors = [
+                            o["data"] for o in outputs if o.get("type") == "appraisal"
+                        ]
+                        if errors or len(vectors) != 1:
+                            raise GateFailed(f"turn {turn_id} failed: {errors!r}")
+                        if cognitive.pipeline._system2_task is not None:
+                            raise GateFailed("a model appraisal was started")
+                        late = cognitive.last_reflection_task
+                        if late is not None and not late.done():
+                            await asyncio.wait_for(late, timeout=30)
+                        state = cognitive.state.current_state
+                        rows.append(
                             {
-                                "id": turn_id,
-                                "type": "USER_MESSAGE",
-                                "content": text,
-                                "metadata": {},
+                                "turn_id": turn_id,
+                                "text": text,
+                                "label": label,
+                                "mood_before": before[0],
+                                "mood_delta": state.mood - before[0],
+                                "congruence": vectors[0].goal_congruence,
+                                "relationship_impact": vectors[0].relationship_impact,
+                                "benevolence_delta": state.trust_benevolence
+                                - before[1],
+                                "competence_delta": state.trust_competence - competence,
                             }
                         )
-                    ]
-                    errors = [o for o in outputs if o.get("type") == "error"]
-                    vectors = [
-                        o["data"] for o in outputs if o.get("type") == "appraisal"
-                    ]
-                    if errors or len(vectors) != 1:
-                        raise GateFailed(f"turn {turn_id} failed: {errors!r}")
-                    if cognitive.pipeline._system2_task is not None:
-                        raise GateFailed("a model appraisal was started")
-                    late = cognitive.last_reflection_task
-                    if late is not None and not late.done():
-                        await asyncio.wait_for(late, timeout=30)
-                    state = cognitive.state.current_state
-                    rows.append(
-                        {
-                            "turn_id": turn_id,
-                            "text": text,
-                            "label": label,
-                            "mood_before": before[0],
-                            "mood_delta": state.mood - before[0],
-                            "congruence": vectors[0].goal_congruence,
-                            "relationship_impact": vectors[0].relationship_impact,
-                            "benevolence_delta": state.trust_benevolence - before[1],
-                            "competence_delta": state.trust_competence - competence,
-                        }
-                    )
+            finally:
+                await service.aclose(timeout=30.0)
     return rows
 
 
