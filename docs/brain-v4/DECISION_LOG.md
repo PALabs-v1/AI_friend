@@ -840,3 +840,38 @@ D-105 found both local models copying the example JSON at the end of the apprais
 **Run:** `llama3.2:3b` and `qwen2.5:3b`, the app's current prompt beside the candidate, 40 messages, 3 readings each, 480 calls, on the GPU computer.
 
 **Pass rule, set before the run:** the D-101 rule applied to the candidate, each model judged on its own. A message with fewer than 3 readable replies after 3 attempts each means no verdict for that model. Passing does not change the app: that is a further decision.
+
+---
+
+## D-107: Mind-on-a-Chip (Brain V4+) architectural specification locked (`#230`–`#295`)
+**Status:** RESOLVED (2026-12-06, Aniket via 121-record `/grill-me` review + `gpt-6.2-sol` audits) · **Resolve by:** Phase 04 / Mind-on-a-Chip backlog · **Blocking:** no
+
+Aniket locked a 117-decision target specification (from 121 verbatim interview Q&As plus explicit directives) extending Brain V4 into a sealed-appliance **Mind-on-a-Chip** architecture, codified across 33 parent GitHub issues (`#230`–`#262`) and 33 linked verbatim decision sub-issues (`#263`–`#295`):
+
+1. **Unified Offline / Private Compute Fabric (`#234`, `#243`, `#249`, `#250`):**
+   - **Offline and Private Server are one unified private compute fabric** (`Sealed 32–64 GB 3nm/2nm SoC >= 250 GB/s` + connected user GPU box over LAN/direct link), operating identically with or without public internet (`WAN`). Base Apple M6 (`170 GB/s`) is excluded; reference SKUs are **64 GB Mac mini M5 Pro** (`307 GB/s`), **Jetson Thor T4000** (`64 GB`, `273 GB/s` Linux CUDA), and user LAN CUDA boxes (`home-gpu` / `DGX Spark 128 GB`).
+   - Host-native cognitive monolith + consolidated **Postgres 18 / `pgvector 0.8`** (`halfvec(768)`) on dedicated local NVMe SSD, retiring Docker VM overhead and Neo4j/Qdrant after corpus parity checks (`#235`) and **removing `ALLOW_SQLITE_FALLBACK` completely** (`#253`).
+2. **Birth SLM, Cross-Platform `DoRA` & Role Split (`#230`, `#236`, `#250`, `#251`):**
+   - Preserves `D-026` (one birth-pinned model for life): monolingual base for single-language personas, multilingual base for multi-language/code-switching personas; `profile.py` script checks parameterized by manifest `language` (`#232`).
+   - Immutable **`Q4_K_M` GGUF** baseline (`Qwen/Qwen3.5-9B` Apache 2.0 dense; `Qwen3-30B-A3B-Instruct-2507` Apache 2.0 MoE; rejecting `LFM2.5-24B-A2B` due to its `$10M` commercial revenue cap). `MLX-LM` (macOS) / `PEFT` (CUDA) overnight `DoRA` exports runtime adapters (`export-lora`/runtime adapter) without repeatedly re-quantizing `Q4`. `8K` wake context escalating to `32K`; mandatory execution manifest & Role Commit Receipts.
+   - Replaces failing 3B JSON appraisal prompts (`D-105`) with **`jhu-clsp/mmBERT-small` (`140M`)** on NPU (`ModernBERT-base` English control), predicting 4 separate calibrated heads (`user_situation_valence`, `directed_hostility`, `agent_goal_impact`, `uncertainty`) trained on public + curated edge cases (zero `R-14` frontier-output risk), with enumerated `64/128/256` shapes (`FP16 -> W8A8`), locale-calibrated abstention, and clause-buffered semantic egress validation.
+   - Track T5 (`124M–200M` from-scratch model, `D-034`) remains an independent long-term R&D track.
+3. **Memory, Multi-Person Parity & Continuity (`#231`, `#233`, `#237`, `#238`, `#252`, `#253`, `#254`, `#258`, `#261`):**
+   - **Supersedes `DR-003` (single-relationship lock):** Full multi-person social parity across recurring household/team members via local speaker (`WeSpeaker SimAMResNet34` + `ASVspoof 5`) + face embeddings tagging `person_id`, Postgres RLS (`app.person_id`) visibility ACLs, and `ephemeral_guest` exclusion from Sleep `DoRA`.
+   - True bitemporal (`valid_at` + `known_at`) `TemporalMemoryStore`, `dispute_group_id` resolution, typed predicate cardinality, assertion dependency DAG, `event_id` dedup, foreground-utility-only reinforcement, Ledoit-Wolf SubQ cluster covariance shrinkage, and `LongMemEval`/`MemoryAgentBench` comparator vs. `Graphiti`/`Letta`/`Mem0`.
+   - **Extends `DR-033` to memory continuity:** No selective user "forget/erase" button during live life for enrolled consenting members (disclosed upfront in Terms of Service; whole-device wipe remains under user physical custody), reconciled with `D-059` exclusion/redaction for unconsented third parties and bystanders (`#258`).
+   - Global PAD mood carries naturally across household interactions while trust, ToM (`exposed`/`asserted`/`understood`), and goal rewards remain `person_id`-bound; dedicated distress detection runs independently of agent mood.
+4. **Sovereign Perception, `24 fps` Gate, & Agentic Tools (`#234`, `#242`, `#244`, `#245`, `#246`, `#256`, `#257`, `#260`):**
+   - Unified primary perception/synthesis across the offline/private fabric: **`Qwen3-TTS-12Hz-0.6B/1.7B`** + **`VoxCPM2`**, **`Nemotron 3.5 ASR 0.6B`** + **`Qwen3-ASR`** + **`SenseVoiceSmall`**, **`Qwen3-VL-4B-Instruct`**, and **`LS-EEND`** + **`Nemotron 3 Diarization`** / **`pyannote Community-1`** (with `Kokoro-82M`/`Pocket TTS`, `Moonshine`/`Parakeet EOU`, `FastVLM-0.5B` only if physically detached from the private GPU node).
+   - **`24 fps` native-RAM perceptual gate** (zero persisted raw JPEGs), volatile pre-trigger ring, hardware-driven privacy-mute LED, dual-layer `VoiceProcessingIO`/`PipeWire`/`AEC3` echo cancellation, reversible speculative ducking, 4-state heard history, canonical text-to-PCM spans, and finish-buffered-clause graceful suppression on guest entry.
+   - Full agentic tools (`calendar`, `messaging`, `smart home`, `scripts`) via per-turn composed **GBNF** decoding, **`Wasmtime/WASI`** + App Sandbox/XPC / Bubblewrap sandboxing, 3-tier `person_id` authorization, 1-use arg/version-bound confirmation grants, pinned MCP + **`CaMeL`** field provenance, `UNKNOWN` timeouts + idempotency, `UNSUPPORTED` non-simulated connectors, and actuator interlocks.
+5. **Sleep Plasticity, Custody, OTA & Graduation (`#239`, `#240`, `#241`, `#247`, `#248`, `#255`, `#259`, `#262`):**
+   - **Build order:** Close Brain V4 live loops first (`Phase A`), then enable overnight rolling `DoRA` (`rank 16–32`, explicit `DoRA_TARGET_MAP` excluding `SwitchLinear`, PII-scrubbed person-capped drama-stratified replay, anti-sycophancy filter, `<500 ms` AC/thermal GPU-fenced preemption, `OfflineAdapterGate` byte-SHA binding + `min_pass_rate > 0` + KV drain + Day-0 origin anchor + `N`-failure circuit breaker).
+   - User-held Shamir/hardware master key custody + Secure Enclave sub-keys, encrypted watermarked backup/restore with anti-fork lineage leases (`D-027`, `D-029`), Open-Core MIT kernel split (`D-037`), TUF signed A/B OTA rollback (`D-020` conformance gate), and **Phase B graduation bar**: `2x2` (`DoRA x SpeechIntent`) blind audio/video evaluation reaching `>= 70%` clustered lower-bound preference over both bare SLM (`D-021`) and frozen Brain V4 (`D-031`).
+
+---
+
+## D-108: Remove `Links` CI workflow (`.github/workflows/links.yml`)
+**Status:** RESOLVED (2026-12-06, Aniket: "remove the link checker ci from th repo, and then push") · **Blocking:** no
+
+Deleted `.github/workflows/links.yml` and its dedicated workflow-parsing test `backend/tests/test_links_workflow.py`. `.lycheeignore` is retained because `.pre-commit-config.yaml` still passes `--ignore-words=.lycheeignore` to `codespell`.
