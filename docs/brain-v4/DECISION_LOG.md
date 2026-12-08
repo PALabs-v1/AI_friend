@@ -875,3 +875,41 @@ Aniket locked a 117-decision target specification (from 121 verbatim interview Q
 **Status:** RESOLVED (2026-12-06, Aniket: "remove the link checker ci from th repo, and then push") · **Blocking:** no
 
 Deleted `.github/workflows/links.yml` and its dedicated workflow-parsing test `backend/tests/test_links_workflow.py`. `.lycheeignore` is retained because `.pre-commit-config.yaml` still passes `--ignore-words=.lycheeignore` to `codespell`.
+
+---
+
+## D-109: Tooling, Packaging, Migration, Tracing & Wave 1 Audit (`#297`–`#306`)
+**Status:** RESOLVED (2026-12-07, Aniket via `/grill-me`, all recommended options taken) · **Resolve by:** Wave 1 backlog · **Blocking:** no
+
+Aniket resolved 12 architecture/tooling decisions across the Wave 1 technology audit, resulting in issues `#297`–`#306` plus addendum comments on `#296`, `#226`, and `#253`:
+
+1. **Python packaging (`#299`):** Adopt `uv` with a committed `uv.lock` now across local, CI, and Docker builds.
+2. **Schema migrations (`#297`):** Adopt `dbmate` (plain versioned SQL, MIT, no Python runtime dependency) since closed `#158` (Alembic) is absent from the tree.
+3. **On-device OpenTelemetry (`#298`):** Propagate trace IDs via NATS headers (alongside `X-Latency-Meta`) and add `ModelRole` spans with local-only OTLP export (no WAN egress per `#243`), replacing missing closed `#159`.
+4. **Real Postgres CI gate (`#300`):** Keep `MockAsyncPG` in `conftest.py` for fast unit gates, and add a Postgres CI service container + `real_pg` pytest marker (`pg16` then `pg18`) covering schema apply, embedding provenance, RLS (`#258`), and bitemporal queries (`#252`).
+5. **Eval analytics engine:** Use DuckDB over Parquet for Slice 10 lifesim sweeps and bootstrap CIs only, keeping JSON run files authoritative via a deterministic tested JSON-to-Parquet exporter.
+6. **Lexical search licensing (`#253`):** Reject AGPL ParadeDB `pg_search` in any shipped kernel path to keep the MIT open-core split (`D-037`, `#240`) clean; use Postgres FTS+RRF first and treat AGPL tools as benchmark-only.
+7. **Frontend hygiene (`#304`):** Remove unused `@prisma/client`, `prisma`, and stale `pnpm-lock.yaml` now; enforce TypeScript and tests when `#245` builds the new console.
+8. **Python audio hop (`transport_agent.py`):** Measure end-to-end audio hop latency with OpenTelemetry spans (`#298`) and WebRTC receiver probes (`#227`) before committing to a Rust LiveKit SDK port.
+9. **Model checking (`#252`, `#254`, `#225`):** Add `Hypothesis` `RuleBasedStateMachine` tests for bitemporal assertions (`#252`) and CAS revision fencing (`#254`) first, followed by `proptest` + `loom` for Rust wire fences; keep `mutmut` warn-only.
+10. **`ClaudeCodeClient` failure contract (`#301`):** Raise typed exceptions (`ModelUnavailable`, `ModelTimeout`), kill child processes on `CancelledError` / `GeneratorExit` in `finally`, and test each failure path rather than returning error text as replies.
+11. **`backend/scripts/reset_persona.py`:** Retain strictly as a developer-only tool that refuses to execute unless the target directory carries an offline-copy marker (`OFFLINE_MARKER`), documented with tests against `DR-033` and `D-025`.
+12. **Deferred/other filed items:** File all Wave 1 findings (`#302` `expression.py` `cognitive_rust` fallback, `#303` Compose no-op healthchecks, `#305` ledger drift, `#306` phasic cortisol persistence) and fold addenda into `#296` (47 `json.loads` call sites), `#226`, and `#253`.
+
+---
+
+## D-110: Deep Five-Agent Technical Re-Audit & Wave 2 Architecture Decisions (`#307`–`#316`)
+**Status:** RESOLVED (2026-12-08, Aniket via `/grill-me`, 11 recommended options taken; informed by 4 `research` auditors + `codex exec -m gpt-6-luna`) · **Resolve by:** Wave 2 backlog · **Blocking:** no
+
+Aniket resolved 11 cross-system architecture, security, performance, and quality decisions completing the full-repo technology audit, resulting in cohesive deduplicated issues `#307`–`#316`:
+
+1. **Voice expression contract (`#312`):** Converge strictly on `SpeechExpressionWire` as the sole voice contract: strip/ban inline `<pause=...>`/`<hesitate>`/`<breath_fast>` tags in `action.py`/`identity.py`, make `contracts::ChatOutput.metadata` nullable (`Option<JsonMap>` / empty map default), honor `expression.trajectory` + boundary-only hesitations in `voice-agent`, and expire/retire shadowing `agent.voice.modulation`.
+2. **NATS Core vs JetStream boundary (`#313`):** Move high-rate ephemeral telemetry/media (`audio.inbound`, `user.voice.properties`, `audio.playback.visemes`, `PLAYING` lifecycle ticks, `ambient.noise.telemetry`) to Core NATS (`nc.publish/subscribe`) and use ephemeral consumers for live media/stop (`deliver_policy="new"` bugs); upgrade `voice-agent` `chat.output` to JetStream with `$JS` grants.
+3. **Auth & reverse-proxy posture (`#307`, `#309`):** Proxy browser HTTP traffic through Next.js BFF Route Handlers so `BACKEND_ACCESS_KEY` stays server-side, remove unconditional `is_loopback_client` auth bypass (`main.py:143`) unless explicitly flagged, drop `?key=` on HTTP endpoints, and fix `/vision/toggle` auth.
+4. **Browser voice cloning sample rate (`#307`):** Fix both sides: migrate `useVoiceRecorder.js` to `AudioWorkletNode` + `OfflineAudioContext` `22050 Hz` resampling + unmount cleanup, AND allow `backend/app/api/voice.py` to downsample valid higher-rate (`>= 22050 Hz`) mono WAV uploads cleanly.
+5. **Async event-loop blocking & SQLite hygiene (`#308`, `#309`):** Move `main.py:52` `ensure_models_provisioned()` onto async `httpx` (dropping `requests`), run export/import tar & SQLite operations via `asyncio.to_thread`, migrate `WorkingMemoryStore` to `redis.asyncio`, route Tier-1 SQLite calls through an async-pooled helper with enforced `.close()`, and fix `SQLitePool.close()` no-op.
+6. **Subconscious identity & dead review queue (`#309`, `D-025`):** Retire the dead in-memory `LearningReviewQueue` and wire `SubconsciousAgent` `ReflectionService` to the shared Postgres-hydrated `IdentityManager` + corroborated auto-commit `LearningGovernor` (`D-025`/`D-038`).
+7. **Hot-path Python CPU & PyO3 (`#315`, `#316`):** Immediately fix `O(N^2)` accumulated-buffer streaming validation in `action.py`, swap uncached `jsonschema.validate()` for compiled `jsonschema-rs`, reuse in-memory numpy frames across `VisionAgent` (3x JPEG decode removal + `opencv-python-headless`), and release GIL via `py.detach()` + array inputs in `cognitive-rust` `score_memories_actr_sqlite` with pure-Python fallbacks (`memory_store.py:2354`, `surfacing_agent.py:18`); benchmark Rust `aho-corasick`/`RegexSet` with Unicode parity checks before porting D-074 `value_screen` filters.
+8. **Rust CI & supply-chain gates (`#315`):** Fix Linux `$ORIGIN` rpath in `stt-agent/build.rs` so `.github/workflows/ci.yml:139` drops `continue-on-error: true`; enforce `cargo fmt --check`, `clippy` (`-D clippy::await_holding_lock -D clippy::unwrap_used`), `cargo-deny`/`cargo-audit`, and Cargo caching; scope `cargo-mutants` + `criterion` to `contracts` and audio/`ReverbFilter`.
+9. **Voice-agent DSP & LiveKit bridge networking (`#314`):** Replace hand-rolled `extract_wav_data` with `hound`, fuse voice DSP into a single-pass `f32` scratch buffer, remove `.unwrap()` / div-by-zero / blocking `fs::read` / turn-switch state leaks, and fix `livekit.yaml:9` container-to-container bridge addressing (`node_ip: 127.0.0.1`).
+10. **Storage wing integrity, Docker bloat & eval math (`#308`, `#310`, `#311`):** Add `memories(wing)`, `(wing, room)`, `UNIQUE(content, wing)`, `messages(session_id)`, and `archived_memories` indexes in `dbmate` (`#297`), filter `_refresh_memories` by `wing`, wrap `apply_actr_decay` in a Postgres transaction outside Qdrant I/O, remove `runtime_bootstrap.py` DDL drift, and register `pgvector.asyncpg` binary codecs (`psycopg3` deferred until profiling); exclude 7.4 GB `target/` and `*.db` in `backend/.dockerignore`, drop `root` in `Dockerfile.sovits`, fix `pip-audit` + `release.yml` SBOM; switch `BrainBench` abstention to calibrated `relevance`, raise cluster seed count / address Holm-Bonferroni small-`M` floor, fix `lifesim` supersession indexing, and fix `tools/repo_intel` edge/newline bugs while keeping AST/lexical indexing until a fixture corpus justifies `tree-sitter`/`SCIP`.

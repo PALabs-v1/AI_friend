@@ -9,7 +9,7 @@ status: awaiting-decision # not-started | in-progress | blocked | awaiting-decis
 blocked_on: D-106 run on home-gpu or starting first Phase A Mind-on-a-Chip slice (#230–#262); target architecture locked in D-107
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 last_agent: antigravity
 ```
 
@@ -131,3 +131,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-03 | claude | 04 | Finished the `gpt-6-luna` baseline: 50 of 50 runs ok (12 and 14 on the Linux machine, 24 on a Mac). Verdict by the pre-registered rule: not measurable at this tier (noise bands 0.28 and 0.30 against a 0.165 limit). Winner arm not run. Next step is open (D-098). |
 | 2026-12-03 | claude | 04 | Local-model wording check (D-105), 480 calls on the GPU computer: both models fail. `qwen2.5:3b` returned the prompt's example answer on 240 of 240 readings, `llama3.2:3b` on 151. Raw replies were not saved; the check now saves them and counts copies. Flag stays off. |
 | 2026-12-06 | antigravity | 04+ | Locked 117-decision Mind-on-a-Chip specification (D-107) via `/grill-me` + two `gpt-6.2-sol` Codex audits, filed 33 parent issues (`#230`–`#262`) and 33 verbatim Q&A sub-issues (`#263`–`#295`), and removed `.github/workflows/links.yml` + `backend/tests/test_links_workflow.py` (D-108). |
+| 2026-12-08 | antigravity | 04+ | Completed full-repo & 2026-tooling re-audit across 4 specialized `research` auditors + `codex exec -m gpt-6-luna` (plus JSON vs Protobuf `#296`), deduplicated against `#1`–`#306`, filed 20 new issues (`#297`–`#316`) + 3 addenda (`#296`, `#226`, `#253`), and logged `/grill-me` decisions `D-109` and `D-110`. |
