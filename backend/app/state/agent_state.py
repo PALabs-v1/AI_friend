@@ -706,13 +706,7 @@ class StateService:
         # than from process-global config. `PersonaProfile.from_config()` reads
         # the same PSYCH_* settings as before, so an unconfigured deployment is
         # unchanged; a persona file overrides them per-friend.
-        coefficients = self.persona.coefficients()
-        self.alpha = coefficients["alpha"]  # Valence drift rate
-        self.beta = coefficients["beta"]  # Arousal response rate
-        self.gamma = coefficients["gamma"]  # Dominance stability
-        self.delta = coefficients["delta"]  # Trust change rate (Marsh)
-        self.epsilon = coefficients["epsilon"]  # Attachment growth rate (Bowlby)
-        self.lambda_decay = coefficients["lambda_decay"]  # ALMA decay
+        self._bind_coefficients()
 
         # Legacy coefficients (kept for idle evolution)
         self.trust_baseline = 0.5
@@ -724,6 +718,35 @@ class StateService:
             Config, "STATE_SENSORY_PERSIST_INTERVAL", 2.0
         )
         self._last_sensory_persist = 0.0
+
+    def _bind_coefficients(self) -> None:
+        coefficients = self.persona.coefficients()
+        self.alpha = coefficients["alpha"]  # Valence drift rate
+        self.beta = coefficients["beta"]  # Arousal response rate
+        self.gamma = coefficients["gamma"]  # Dominance stability
+        self.delta = coefficients["delta"]  # Trust change rate (Marsh)
+        self.epsilon = coefficients["epsilon"]  # Attachment growth rate (Bowlby)
+        self.lambda_decay = coefficients["lambda_decay"]  # ALMA decay
+
+    def rebind_temperament(self, persona: "PersonaProfile") -> None:
+        """Take static numeric temperament from the resolved persona (#224).
+
+        `CognitiveService` builds this service with the boot-time profile,
+        then identity hydration may replace that profile with the durable
+        one. Without a rebind the prompt reads the durable profile while
+        affect keeps the boot coefficients.
+
+        Rebinds only static temperament: the six psychological coefficients
+        and the three phasic hormone half-lives. Dynamic state (mood,
+        arousal, dominance, trust, attachment, baselines, bursts, goals) is
+        left alone, so persisted state is never reset. Safe to call again.
+        """
+        self.persona = persona
+        self._bind_coefficients()
+        halflives = persona.hormone_halflives()
+        self.current_state.dopamine_halflife_s = halflives["dopamine_halflife_s"]
+        self.current_state.cortisol_halflife_s = halflives["cortisol_halflife_s"]
+        self.current_state.adrenaline_halflife_s = halflives["adrenaline_halflife_s"]
 
     def _get_active_person_model_locked(self) -> PersonModel:
         """Return and synchronize the active person's model while locked."""

@@ -319,6 +319,14 @@ class CognitiveService:
         """Load identity and hydrate states. Subscribes to Mesh heartbeats."""
         if self.identity_store:
             await self.identity.hydrate_from_config_store(self.identity_store)
+        # #224: hydration may have replaced the boot-time persona with the
+        # durable one. Rebind static temperament from the resolved profile
+        # before state hydration and before any turn is accepted, so the
+        # prompt and the affect coefficients read the same profile. Numeric
+        # persona fields round-trip only when the durable personality record
+        # holds them as flat keys (it is saved as the raw dict); an absent
+        # field falls back to the persona schema's default.
+        self.state.rebind_temperament(self.identity.persona)
         await self.state.hydrate_state()
         # #117 / H6, #118 / H7: restore learned reappraisal weights and goal
         # utilities so they don't silently reset to hardcoded defaults on
