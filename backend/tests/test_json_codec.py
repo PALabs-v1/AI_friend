@@ -77,6 +77,24 @@ def test_dumps_writes_non_finite_floats_as_null_like_orjson():
     assert json_codec.dumps(payload) == b'{"scores":[null,null,null,0.5],"x":null}'
 
 
+class _Level(enum.Enum):
+    UNKNOWN = float("nan")
+
+
+def test_dumps_writes_non_finite_floats_inside_dataclasses_and_enums_as_null():
+    # orjson wrote {"hop":{"agent":"brain","timestamp":null},"level":null}.
+    # The retry pass used to miss values that only appear once `_default`
+    # expands a dataclass or Enum, so this raised instead.
+    payload = {"hop": _Hop("brain", float("nan")), "level": _Level.UNKNOWN}
+    assert (
+        json_codec.dumps(payload)
+        == b'{"hop":{"agent":"brain","timestamp":null},"level":null}'
+    )
+    assert json_codec.dumps(_Hop("brain", float("inf"))) == (
+        b'{"agent":"brain","timestamp":null}'
+    )
+
+
 def test_dumps_rejects_unknown_types():
     with pytest.raises(TypeError):
         json_codec.dumps({"handle": object()})

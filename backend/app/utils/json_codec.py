@@ -60,13 +60,20 @@ def _finite(obj: Any) -> Any:
     return obj
 
 
-def _encode(obj: Any) -> str:
+def _finite_default(obj: Any) -> Any:
+    """`_default` for the retry pass: a dataclass or Enum expanded by
+    `_default` can itself hold a non-finite float that `_finite` never saw,
+    so normalize what `_default` returns as well."""
+    return _finite(_default(obj))
+
+
+def _encode(obj: Any, default: Any = _default) -> str:
     return json.dumps(
         obj,
         ensure_ascii=False,
         separators=_SEPARATORS,
         allow_nan=False,
-        default=_default,
+        default=default,
     )
 
 
@@ -77,7 +84,7 @@ def dumps(obj: Any) -> bytes:
     except ValueError as error:
         if "Out of range float values" not in str(error):
             raise
-        text = _encode(_finite(obj))
+        text = _encode(_finite(obj), default=_finite_default)
     return text.encode("utf-8")
 
 
