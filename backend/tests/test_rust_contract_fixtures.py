@@ -184,3 +184,21 @@ def test_rust_chat_input_fixture_matches_current_pydantic_contract():
     assert parsed.metadata.confidence == 0.9
     assert parsed.metadata.utterance_id == "utt-1"
     assert parsed.latency_metadata["source"] == "transport_agent"
+
+
+def test_done_trailer_fixture_is_exactly_what_python_publishes():
+    """#312: the done trailer Python publishes carries `"metadata": null`,
+    which the Rust `ChatOutput` used to reject outright. The fixture is the
+    Python model's own output, and the Rust contracts crate parses the same
+    file (`chat_output_done_trailer_with_null_metadata_parses`)."""
+    payload = _load_fixture("chat_output_done_trailer.json")
+    produced = json.loads(
+        ChatOutput(
+            turn_id="turn-1",
+            done=True,
+            full_response="Hey there friend",
+            timestamp=1700000000.0,
+        ).model_dump_json()
+    )
+    assert produced == payload
+    assert payload["metadata"] is None

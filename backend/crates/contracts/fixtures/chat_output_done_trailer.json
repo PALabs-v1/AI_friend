@@ -1,0 +1,15 @@
+{
+  "content": null,
+  "done": true,
+  "turn_id": "turn-1",
+  "affect": null,
+  "expression": null,
+  "importance": null,
+  "category": null,
+  "timestamp": 1700000000.0,
+  "full_response": "Hey there friend",
+  "generation_error": null,
+  "proactive": false,
+  "metadata": null,
+  "latency_metadata": null
+}

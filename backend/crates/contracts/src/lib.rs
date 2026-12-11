@@ -34,6 +34,18 @@ pub const PAYLOAD_FORMAT_RAW_PCM: &str = "binary/raw-pcm";
 
 pub type JsonMap = BTreeMap<String, serde_json::Value>;
 
+/// For fields the Python models declare as `X | None` but Rust holds as a
+/// plain `X`: `#[serde(default)]` only covers a *missing* key, so an explicit
+/// JSON `null` failed the whole message with "invalid type: null" (#312).
+/// This reads `null` as `X::default()` too.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProactiveCategory {
@@ -240,7 +252,9 @@ pub struct ChatOutput {
     // never reached voice-agent at all. `JsonMap` rather than a typed struct
     // because this field's meaning is caller-defined per message, the same
     // reasoning `AudioPerception::metadata` (below) already uses it for.
-    #[serde(default)]
+    // Python sends `"metadata": null` on the done trailer and on fillers, so
+    // null must read as an empty map, not reject the message (#312).
+    #[serde(default, deserialize_with = "null_as_default")]
     pub metadata: JsonMap,
     #[serde(default)]
     pub latency_metadata: Option<LatencyMetadata>,
@@ -613,6 +627,29 @@ pub fn silence_pcm(ms: u32, sample_rate: u32) -> Vec<u8> {
 mod tests {
     use super::*;
     use proptest::{prop_assert, prop_assert_eq};
+
+    #[test]
+    fn chat_output_done_trailer_with_null_metadata_parses() {
+        // #312: Python's done trailer carries `"metadata": null` (and so do
+        // fillers and stream-error fallbacks). It used to fail with
+        // "invalid type: null, expected a map", and voice-agent dropped the
+        // whole message, so the turn never closed.
+        let fixture = include_str!("../fixtures/chat_output_done_trailer.json");
+        let parsed: ChatOutput = serde_json::from_str(fixture).unwrap();
+        assert!(parsed.done);
+        assert_eq!(parsed.turn_id.as_deref(), Some("turn-1"));
+        assert_eq!(parsed.full_response.as_deref(), Some("Hey there friend"));
+        assert!(parsed.metadata.is_empty());
+    }
+
+    #[test]
+    fn chat_output_metadata_still_reads_a_real_map() {
+        let parsed: ChatOutput =
+            serde_json::from_str(r#"{"done":false,"metadata":{"character_offset":4}}"#).unwrap();
+        assert_eq!(parsed.metadata["character_offset"], serde_json::json!(4));
+        let missing: ChatOutput = serde_json::from_str(r#"{"done":true}"#).unwrap();
+        assert!(missing.metadata.is_empty());
+    }
 
     #[test]
     fn chat_output_round_trips_current_contract_shape() {

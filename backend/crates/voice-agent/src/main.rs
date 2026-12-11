@@ -1395,9 +1395,14 @@ enum TemporalPart {
 }
 
 /// Structured expression supplies temporal delivery when present on ChatOutput.
-/// Content remains one plain-text part: parsing inline delivery tags as well
-/// would double-apply pauses and vocalizations already encoded by expression.
-/// Messages without expression retain the legacy inline-tag parser.
+/// Inline delivery tags still present in `content` (action.py and identity.py
+/// emit them on the same chunks, #312) are removed rather than parsed, since
+/// parsing them would double-apply pauses and vocalizations already encoded
+/// by expression, and leaving them would send the literal `<pause=300ms>`
+/// text to GPT-SoVITS to be spoken. Punctuation-only fragments are merged
+/// the same way the legacy parser merges them, so a `"..."` chunk is never
+/// sent to synthesis alone. Messages without expression retain the legacy
+/// inline-tag parser.
 ///
 /// Thresholds mirror the legacy tags' all-or-nothing behavior at a
 /// continuous value -- `<hesitate>` was a fixed 350ms pause and
@@ -1445,12 +1450,25 @@ fn temporal_parts_from_expression(
         parts.push(TemporalPart::Vocalization("sigh_soft".to_string()));
     }
 
-    push_text(&mut parts, content);
-    parts
+    push_text(&mut parts, &strip_inline_delivery_tags(content));
+    merge_degenerate_text_fragments(parts)
+}
+
+const INLINE_DELIVERY_TAG_PATTERN: &str = r"(<pause=\d+ms>|<hesitate>|<breath_fast>|<sigh_soft>)";
+
+/// `content` with every inline delivery tag replaced by a space and runs of
+/// whitespace collapsed, so `"hello<hesitate>friend"` reads `"hello friend"`.
+fn strip_inline_delivery_tags(content: &str) -> String {
+    static TAGS: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = TAGS.get_or_init(|| Regex::new(INLINE_DELIVERY_TAG_PATTERN).expect("static pattern"));
+    re.replace_all(content, " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn split_temporal_parts(text: &str) -> Result<Vec<TemporalPart>> {
-    let re = Regex::new(r"(<pause=\d+ms>|<hesitate>|<breath_fast>|<sigh_soft>)")?;
+    let re = Regex::new(INLINE_DELIVERY_TAG_PATTERN)?;
     let mut parts = Vec::new();
     let mut last = 0;
 
@@ -2771,11 +2789,45 @@ mod tests {
         // A literal `<hesitate>` surviving in `content` alongside a
         // populated `expression` must not be re-parsed as a second,
         // duplicate hesitation -- the structured channel is authoritative
-        // once present, and `content` is plain text on this path.
+        // once present. It must not be spoken either (#312): the tag is
+        // removed and the words on either side stay apart.
         let e = contracts::SpeechExpressionWire::default();
         assert_eq!(
             temporal_parts_from_expression("hello<hesitate>friend", &e),
-            vec![TemporalPart::Text("hello<hesitate>friend".to_string())]
+            vec![TemporalPart::Text("hello friend".to_string())]
+        );
+    }
+
+    #[test]
+    fn expression_strips_every_inline_tag_kind_from_content() {
+        let e = contracts::SpeechExpressionWire::default();
+        assert_eq!(
+            temporal_parts_from_expression(
+                "well <pause=300ms> I <breath_fast>think<sigh_soft> so",
+                &e
+            ),
+            vec![TemporalPart::Text("well I think so".to_string())]
+        );
+    }
+
+    #[test]
+    fn expression_never_sends_a_punctuation_only_chunk_to_synthesis() {
+        // #312: a streamed "..." chunk with an expression attached went to
+        // GPT-SoVITS alone and came back as HTTP 400 SynthesisRejected.
+        let e = contracts::SpeechExpressionWire::default();
+        assert_eq!(temporal_parts_from_expression("...", &e), vec![]);
+        assert_eq!(
+            temporal_parts_from_expression("<pause=200ms> ...", &e),
+            vec![]
+        );
+
+        let hesitant = contracts::SpeechExpressionWire {
+            hesitation: 1.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            temporal_parts_from_expression("...", &hesitant),
+            vec![TemporalPart::Hesitation(EXPRESSION_HESITATION_MAX_MS)]
         );
     }
 
