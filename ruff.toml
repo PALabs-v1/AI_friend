@@ -6,6 +6,11 @@
 # rule set explicit so the next intentional ruff upgrade is a reviewed diff
 # instead of a surprise.
 target-version = "py312"
+# The one ruff config for the repo (backend/ruff.toml was a verbatim copy).
+# Python lives under backend/, and isort decides first-party imports
+# (app, scripts, evals) from these roots, so list backend/ as well as the
+# repo root; ruff resolves both relative to this file.
+src = [".", "backend"]
 
 [lint]
 # Deferred during the 0.15 -> 0.16 upgrade (.agents/CONTEXT.md, 2026-07-31).
