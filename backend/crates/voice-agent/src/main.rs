@@ -1396,10 +1396,10 @@ enum TemporalPart {
 
 /// Structured expression supplies temporal delivery when present on ChatOutput.
 /// Inline delivery tags still present in `content` (action.py and identity.py
-/// emit them on the same chunks, #312) are removed rather than parsed, since
-/// parsing them would double-apply pauses and vocalizations already encoded
-/// by expression, and leaving them would send the literal `<pause=300ms>`
-/// text to GPT-SoVITS to be spoken. Punctuation-only fragments are merged
+/// emit them on the same chunks, #312) must not reach GPT-SoVITS as literal
+/// text. `<hesitate>`, `<breath_fast>` and `<sigh_soft>` are removed, since
+/// expression already encodes them; `<pause=Nms>` becomes a `Silence` part,
+/// since expression has no pause field. Punctuation-only fragments are merged
 /// the same way the legacy parser merges them, so a `"..."` chunk is never
 /// sent to synthesis alone. Messages without expression retain the legacy
 /// inline-tag parser.
@@ -1450,8 +1450,31 @@ fn temporal_parts_from_expression(
         parts.push(TemporalPart::Vocalization("sigh_soft".to_string()));
     }
 
-    push_text(&mut parts, &strip_inline_delivery_tags(content));
+    push_text_with_pauses(&mut parts, content);
     merge_degenerate_text_fragments(parts)
+}
+
+/// `content` for the expression path: `<pause=Nms>` becomes a `Silence`
+/// part, as the legacy parser made it, because `SpeechExpressionWire` has no
+/// pause field and the pause would otherwise be lost. Every other inline tag
+/// is removed (expression already encodes hesitation and breath).
+fn push_text_with_pauses(parts: &mut Vec<TemporalPart>, content: &str) {
+    static PAUSE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = PAUSE.get_or_init(|| Regex::new(r"<pause=(\d+)ms>").expect("static pattern"));
+    let mut last = 0;
+    for caps in re.captures_iter(content) {
+        let whole = caps.get(0).expect("group 0 always matches");
+        push_text(
+            parts,
+            &strip_inline_delivery_tags(&content[last..whole.start()]),
+        );
+        // The digits always parse unless they overflow u32; an overflowing
+        // pause is capped like any other long one.
+        let ms = caps[1].parse::<u32>().unwrap_or(u32::MAX).min(5000);
+        parts.push(TemporalPart::Silence(ms));
+        last = whole.end();
+    }
+    push_text(parts, &strip_inline_delivery_tags(&content[last..]));
 }
 
 const INLINE_DELIVERY_TAG_PATTERN: &str = r"(<pause=\d+ms>|<hesitate>|<breath_fast>|<sigh_soft>)";
@@ -2799,14 +2822,29 @@ mod tests {
     }
 
     #[test]
-    fn expression_strips_every_inline_tag_kind_from_content() {
+    fn expression_strips_inline_vocal_tags_and_keeps_pauses_as_silence() {
+        // Expression has no pause field, so `<pause=Nms>` keeps its delivery
+        // effect as a Silence part; the vocal tags expression already
+        // encodes are removed.
         let e = contracts::SpeechExpressionWire::default();
         assert_eq!(
             temporal_parts_from_expression(
                 "well <pause=300ms> I <breath_fast>think<sigh_soft> so",
                 &e
             ),
-            vec![TemporalPart::Text("well I think so".to_string())]
+            vec![
+                TemporalPart::Text("well".to_string()),
+                TemporalPart::Silence(300),
+                TemporalPart::Text("I think so".to_string()),
+            ]
+        );
+        assert_eq!(
+            temporal_parts_from_expression("wait<pause=9000ms>ok", &e),
+            vec![
+                TemporalPart::Text("wait".to_string()),
+                TemporalPart::Silence(5000),
+                TemporalPart::Text("ok".to_string()),
+            ]
         );
     }
 
@@ -2818,7 +2856,7 @@ mod tests {
         assert_eq!(temporal_parts_from_expression("...", &e), vec![]);
         assert_eq!(
             temporal_parts_from_expression("<pause=200ms> ...", &e),
-            vec![]
+            vec![TemporalPart::Silence(200)]
         );
 
         let hesitant = contracts::SpeechExpressionWire {
