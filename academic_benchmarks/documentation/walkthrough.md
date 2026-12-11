@@ -82,7 +82,7 @@ The complete, publication-grade comparison matrix (Table II in the formal report
 | **Structural Novelties** | End-to-End VLM | Vision-Motor NN | Local VLM Plan | Gaze-to-Speech Tritium | Attentive VAP Frame | Associative Graph | Symbolic Decays | **Live Localized Mind Mesh** | *(mode retired)* |
 
 > [!NOTE]
-> * Independently re-derived from the raw per-sample telemetry in `scripts/results/*.json` (N=1000 intent samples, 88 recall probes) — not trusted at face value. ¹Composed estimate, not a live stopwatch trial. ²Sum of 7 measured components, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B). ⁴Recomputed from raw arrays; matches exactly. ⁵Genuinely measured. ⁶Full 8-agent mesh + DB stack.
+> * Independently re-derived from the raw per-sample telemetry in `scripts/results/*.json` (N=1000 intent samples, 88 recall probes) — not trusted at face value. ¹Composed estimate, not a live stopwatch trial. ²Sum of 7 measured components, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B). ⁴Recomputed from raw arrays; matches exactly. ⁵Heuristic proxy, not measured; no acoustic tags are counted (#226). ⁶Full 8-agent mesh + DB stack.
 > * Accelerated (non-physical) mode is intentionally disabled in `hard_benchmark.py` ("disabled as requested by the user") — the prior "$N=100{,}000$ Accelerated Ticks" heading described a run that never happened; corrected to the real physical run size.
 > * Physical robotic mechanical integration (actuator kinematics, motor control, and body joints) is slated for a future phase.
 
@@ -120,11 +120,13 @@ Under high-stress dialogue scenarios (e.g., threat detection), AI Friend's endoc
 ### Paralinguistic Sentiment Insertion Accuracies
 Dynamic vocal filler insertion rate (`Words/Turn`) and tag mapping accuracies:
 
+> [!WARNING]
+> Heuristic proxy, not measured. `scripts/research/human_realism_eval.py` derives the tag-precision figures from intent-classification accuracy by a fixed formula and counts no acoustic tags; filler rates are assumed multiples of mean arousal. No other voice system was run, so the baseline row that stood here has been removed (#226).
+
 | State Scenario | AI Friend Tag Precision | Filler Rate (Words/Turn) | Associated Generated Tags |
 | :--- | :---: | :---: | :--- |
 | **Low Stress / Calm** | **95.3%** | 0.12 | `[laughs]`, `[nods]` |
 | **High Stress / Threat** | **94.4%** | 0.42 | `[sighs]`, `[clears throat]`, `[voice cracks]` |
-| **Standard Voice Baseline** | 71.4% | 1.85 | `None` (Static Text-to-Speech) |
 
 ---
 
