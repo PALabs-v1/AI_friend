@@ -470,3 +470,32 @@ def test_health_sentinel_write_failure_is_not_fatal():
     agent = _vision_agent()
     agent.health_file = "/nonexistent-dir/vision_healthy"
     agent._mark_capture_healthy()  # must not raise
+
+
+def test_vision_frames_message_carries_no_pixels():
+    """#296: the only vision.frames subscriber reads `source`. A base64 JPEG
+    per frame in the file-backed AI_MESSAGES stream only crowds out chat
+    history, so the bus message carries the source and time, not the frame."""
+    from app.contracts import Topics
+
+    agent = _vision_agent()
+    agent.screen.capture_frame = MagicMock(return_value=b"\xff\xd8" + b"j" * 50_000)
+    agent.vlm_enabled = False
+    agent.appraisal = None
+    agent._face_landmarker = None
+    agent.fps = 1000.0
+    agent.running = True
+    published = []
+
+    async def publish(topic, payload):
+        published.append((topic, payload))
+        agent.running = False  # one iteration is enough
+
+    agent.publish = publish
+
+    asyncio.run(agent._capture_loop())
+
+    assert [topic for topic, _ in published] == [Topics.VISION_FRAMES]
+    payload = published[0][1]
+    assert set(payload) == {"source", "timestamp"}
+    assert payload["source"] == "screen"
