@@ -71,6 +71,9 @@ class AIBackend:
         """
         if self.mesh_connected():
             return True
+        if not self.mesh_needs_connection():
+            # Still reconnecting on its own; a second client would leak.
+            return False
         try:
             connect_kwargs = {}
             nats_user = os.getenv("NATS_USER")
@@ -88,6 +91,16 @@ class AIBackend:
     def mesh_connected(self) -> bool:
         """Live broker state, not the boot-time flag: a lost broker reads False."""
         return bool(getattr(self.nc, "is_connected", False))
+
+    def mesh_needs_connection(self) -> bool:
+        """No client, or one nats-py has closed for good.
+
+        nats.connect gives up after its default 60 reconnect attempts and
+        closes the client, so a broker that stays down longer leaves ``nc``
+        set but closed. That client never comes back by itself; a client
+        that is merely reconnecting does, and must not be replaced.
+        """
+        return self.nc is None or bool(getattr(self.nc, "is_closed", False))
 
     async def get_livekit_token(self, participant_name: str):
         """Generate a token for a user to join the mesh room."""
@@ -199,7 +212,7 @@ READINESS_RETRY_SECONDS = 5.0
 
 async def attach_to_mesh() -> None:
     """One attempt to bring every required dependency up. Never raises."""
-    if backend.nc is None:
+    if backend.mesh_needs_connection():
         await backend.connect_mesh()
     if not chat_bridge._started:
         try:
@@ -217,7 +230,7 @@ async def attach_to_mesh() -> None:
 async def _keep_attaching(interval: float = READINESS_RETRY_SECONDS) -> None:
     while True:
         await asyncio.sleep(interval)
-        if backend.nc is None or not chat_bridge._started:
+        if backend.mesh_needs_connection() or not chat_bridge._started:
             await attach_to_mesh()
 
 

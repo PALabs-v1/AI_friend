@@ -14,9 +14,13 @@ from app.api.chat import ChatBridge
 
 
 class _FakeNats:
-    def __init__(self, connected=True):
-        self.is_connected = connected
-        self.closed = False
+    def __init__(self, connected=True, closed=False):
+        self.is_connected = connected and not closed
+        self.closed = closed
+
+    @property
+    def is_closed(self):
+        return self.closed
 
     async def close(self):
         self.closed = True
@@ -142,6 +146,41 @@ def test_attach_to_mesh_recovers_after_a_failed_boot(client, monkeypatch):
     # Once ready, a further attempt touches nothing.
     asyncio.run(main.attach_to_mesh())
     assert attempts == {"mesh": 2, "bridge": 2}
+
+
+def test_attach_to_mesh_replaces_a_client_nats_closed_for_good(client, monkeypatch):
+    # nats-py closes the client after its reconnect attempts run out, so a
+    # broker down for longer leaves nc set but closed. Readiness must open a
+    # new client once the broker is back, not wait for a process restart.
+    _bring_bridge_up()
+    main.backend.nc = _FakeNats(closed=True)
+    assert client.get("/ready").status_code == 503
+
+    async def fake_nats_connect(url, **kwargs):
+        return _FakeNats()
+
+    monkeypatch.setattr(main.nats, "connect", fake_nats_connect)
+    asyncio.run(main.attach_to_mesh())
+    assert not main.backend.nc.is_closed
+    assert client.get("/ready").status_code == 200
+
+
+def test_attach_to_mesh_leaves_a_reconnecting_client_alone(client, monkeypatch):
+    # A client that is only reconnecting comes back by itself; opening a
+    # second one would leak a connection.
+    _bring_bridge_up()
+    reconnecting = _FakeNats(connected=False)
+    main.backend.nc = reconnecting
+    calls = []
+
+    async def fake_nats_connect(url, **kwargs):
+        calls.append(url)
+        return _FakeNats()
+
+    monkeypatch.setattr(main.nats, "connect", fake_nats_connect)
+    asyncio.run(main.attach_to_mesh())
+    assert main.backend.nc is reconnecting
+    assert calls == []
 
 
 def test_failed_bridge_start_leaves_no_connection_behind(monkeypatch):
