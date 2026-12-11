@@ -35,7 +35,8 @@ if (-not $KeyLine -or $KeyLine -match '^BACKEND_ACCESS_KEY=\s*$') {
         $EnvLines = $EnvLines | ForEach-Object { if ($_ -match '^BACKEND_ACCESS_KEY=') { "BACKEND_ACCESS_KEY=$NewKey" } else { $_ } }
         Set-Content -Path ".env" -Value $EnvLines
     } else {
-        Add-Content -Path ".env" -Value "BACKEND_ACCESS_KEY=$NewKey"
+        # Leading newline: .env may not end with one, and the key must start its own line.
+        Add-Content -Path ".env" -Value "`nBACKEND_ACCESS_KEY=$NewKey"
     }
     Write-Host "==> Generated BACKEND_ACCESS_KEY in .env" -ForegroundColor Cyan
 }
