@@ -7,11 +7,11 @@ Each test below fails against the code as it stood before this branch.
 """
 
 import asyncio
+import json
 import sqlite3
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
-import orjson
 import pytest
 
 from app.cognitive.action import (
@@ -486,7 +486,7 @@ def test_promotion_payload_does_not_let_custom_metadata_overwrite_wing():
 
     assert payload["wing"] == "personal"
     assert payload["room"] == "kitchen"
-    assert orjson.loads(payload["custom_metadata"]) == {
+    assert json.loads(payload["custom_metadata"]) == {
         "wing": "ATTACKER",
         "room": "ATTACKER",
         "note": "keep me",
@@ -494,9 +494,9 @@ def test_promotion_payload_does_not_let_custom_metadata_overwrite_wing():
 
 
 def test_promotion_payload_round_trips_through_the_qdrant_read_path():
-    """The read path does orjson.loads(meta['custom_metadata'])."""
+    """The read path does json.loads(meta['custom_metadata'])."""
     payload = MemoryStore._build_promotion_payload({}, {"topic": "tea"})
-    assert orjson.loads(payload["custom_metadata"]) == {"topic": "tea"}
+    assert json.loads(payload["custom_metadata"]) == {"topic": "tea"}
 
 
 def test_promotion_payload_accepts_string_created_at():

@@ -355,7 +355,7 @@ def test_pipeline_step_dispatch_benchmark(benchmark):
 @pytest.mark.benchmark
 def test_nats_metadata_serialization_benchmark(benchmark):
     """Profiles BaseAgent.publish()'s real metadata/hop-tracking wrapper
-    construction and orjson serialization (JetStream transport mocked out),
+    construction and JSON serialization (JetStream transport mocked out),
     not a `json.dumps` on a dict shaped by hand to merely look similar."""
     import asyncio
 
