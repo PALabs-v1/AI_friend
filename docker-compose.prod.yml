@@ -103,12 +103,20 @@ services:
     # brain_agent/subconscious_agent/surfacing_agent already run on); used
     # here instead, matching this service's own real /health endpoint the
     # way those three's `nc -z nats_mesh 4222` probes NATS instead.
+    #
+    # Probes /ready, not /health (#229): /health is liveness and stays 200
+    # while the chat bridge is unsubscribed or the broker is gone, so the
+    # frontend below used to start against a chat path that refused every
+    # session. /ready returns 503 with the failed dependency names until the
+    # mesh connection and the chat bridge are both usable; the process keeps
+    # retrying the mesh in the background, so this flips green on its own.
+    # Five retries after the start period keep the wait finite.
     healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8000/health || exit 1"]
+      test: ["CMD-SHELL", "curl --fail --silent --max-time 4 http://127.0.0.1:8000/ready || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 30s
 
   # 1. BRAIN AGENT (Logic, RAG, Ollama Client)
   brain_agent:
@@ -554,7 +562,9 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       nats:
-        condition: service_started
+        # service_healthy, not service_started (#303): wait for NATS's own
+        # /healthz rather than for its container to exist.
+        condition: service_healthy
       nats_provisioner:
         condition: service_completed_successfully
     networks:

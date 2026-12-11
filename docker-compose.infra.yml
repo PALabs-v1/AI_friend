@@ -221,7 +221,11 @@ services:
       - ai_mesh_network
     restart: always
     healthcheck:
-      test: ["CMD-SHELL", "./qdrant --version || exit 0"]
+      # A real readiness probe (#303). The old `./qdrant --version || exit 0`
+      # passed even with Qdrant down. The image ships bash but no curl/wget,
+      # so this asks Qdrant's own /readyz over bash's /dev/tcp and fails
+      # unless the reply's status line is 200.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n\" >&3 && head -n 1 <&3 | grep -q \" 200 \"'"]
       interval: 10s
       timeout: 5s
       retries: 5

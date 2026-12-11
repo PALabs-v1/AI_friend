@@ -48,11 +48,38 @@ class ChatBridge(BaseAgent):
     async def start(self) -> None:
         if self._started:
             return
-        await self.connect()
-        await self.subscribe(
-            Topics.CHAT_OUTPUT, self._on_chat_output, deliver_policy="new"
-        )
+        try:
+            await self.connect()
+            await self.subscribe(
+                Topics.CHAT_OUTPUT, self._on_chat_output, deliver_policy="new"
+            )
+        except Exception:
+            # The signaling process retries this until the mesh is reachable
+            # (main.py's readiness loop), so a half-finished attempt must not
+            # leave an open connection behind for the next one to orphan.
+            await self._discard_connection()
+            raise
         self._started = True
+
+    async def _discard_connection(self) -> None:
+        nc, self.nc, self.js = self.nc, None, None
+        if nc is None:
+            return
+        try:
+            await nc.close()
+        except Exception:
+            logger.debug(
+                "chat bridge: closing a failed connection raised", exc_info=True
+            )
+
+    def is_usable(self) -> bool:
+        """Subscribed to chat output *and* currently connected to the broker.
+
+        A started bridge whose broker went away is not usable until the
+        client reconnects, so readiness reads the live connection state rather
+        than trusting ``_started`` alone.
+        """
+        return self._started and bool(getattr(self.nc, "is_connected", False))
 
     async def _on_chat_output(self, data: dict) -> None:
         output = ChatOutput.model_validate(data)
