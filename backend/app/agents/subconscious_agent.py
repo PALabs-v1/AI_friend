@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import logging
 import time
@@ -7,6 +8,7 @@ from typing import Any
 
 from app import clock
 from app.agents.base import BaseAgent, install_shutdown_signal_handlers
+from app.cognitive.learning import EpisodicWriteResult, await_episodic_result
 from app.cognitive.subconscious import ProactiveThought, SubconsciousEngine
 from app.cognitive.trace import emit
 from app.cognitive.trace import enabled as trace_enabled
@@ -20,6 +22,11 @@ from app.state.agent_state import StateService, in_hour_window, user_hour
 from app.state.graph_db import GraphDB
 
 logger = logging.getLogger(__name__)
+
+# #223: rows the saliency ranking left out of a saved summary are still
+# acknowledged with the batch, as an explicit policy rather than a side
+# effect of treating every finished task as a save.
+ACK_SALIENCY_SKIPPED_ROWS = True
 
 
 def is_rest_phase(
@@ -514,6 +521,7 @@ class SubconsciousAgent(BaseAgent):
                     if role != "assistant":
                         # Check if the next message is from the assistant to pair them
                         assistant_content = ""
+                        source_ids = [ep.get("id")]
                         if (
                             i + 1 < len(chrono_episodes)
                             and chrono_episodes[i + 1].get("role") == "assistant"
@@ -521,6 +529,7 @@ class SubconsciousAgent(BaseAgent):
                             assistant_content = chrono_episodes[i + 1].get(
                                 "content", ""
                             )
+                            source_ids.append(chrono_episodes[i + 1].get("id"))
                             i += 2  # Consume both user and assistant
                         else:
                             i += 1  # Consume only user
@@ -528,6 +537,7 @@ class SubconsciousAgent(BaseAgent):
                         reflection_episodes.append(
                             {
                                 "id": ep.get("id"),
+                                "source_ids": [x for x in source_ids if x],
                                 "event": content,
                                 "speaker": role,
                                 "response": assistant_content,
@@ -542,6 +552,7 @@ class SubconsciousAgent(BaseAgent):
                         reflection_episodes.append(
                             {
                                 "id": ep.get("id"),
+                                "source_ids": [ep.get("id")] if ep.get("id") else [],
                                 "event": "",
                                 "speaker": "assistant",
                                 "response": content,
@@ -553,26 +564,14 @@ class SubconsciousAgent(BaseAgent):
                         )
                         i += 1
 
-                # Trigger reflection task asynchronously
+                # #223: a finished reflection task is not proof of a saved
+                # summary. Acknowledge only what the episodic writer reports.
                 task = await self.reflection_service.trigger_reflection(
                     reflection_episodes
                 )
-                if task and isinstance(task, asyncio.Task):
-                    await (
-                        task
-                    )  # Wait for background fact extraction and graph writing to finish
-
-                    # Mark these episodes as consolidated in the database
-                    message_ids = [ep.get("id") for ep in episodes if ep.get("id")]
-                    await self.memory_store.mark_episodes_consolidated(message_ids)
-
-                    # Apply ACT-R decay on the raw user memories corresponding to these episodes
-                    contents = [
-                        ep.get("content")
-                        for ep in episodes
-                        if ep.get("role") != "assistant" and ep.get("content")
-                    ]
-                    await self.memory_store.apply_actr_decay(contents)
+                if inspect.isawaitable(task):
+                    result = await await_episodic_result(task)
+                    await self._acknowledge_consolidation(episodes, result)
 
             # P3-1: screen-sourced visual traces get a hard privacy TTL
             # rather than the graded ACT-R fade above -- pruned here,
@@ -593,6 +592,53 @@ class SubconsciousAgent(BaseAgent):
                 ack_wait_s=Config.MESH_CONTROL_ACK_WAIT_S,
             )
             self._is_consolidating = False
+
+    async def _acknowledge_consolidation(
+        self, episodes: list[dict[str, Any]], result: EpisodicWriteResult
+    ) -> None:
+        """Mark and decay only the rows a saved episodic summary covers (#223).
+
+        Rows the saliency ranking deliberately left out of a saved summary
+        (`result.skipped_ids`) are acknowledged too, as an explicit policy
+        (`ACK_SALIENCY_SKIPPED_ROWS`), so low-salience rows do not hold the
+        backlog open forever. Nothing is acknowledged for a skipped, failed
+        or cancelled write, which keeps those rows retryable. Decay runs only
+        after the mark succeeded, so a retry cannot decay the same rows twice.
+        """
+        if not result.saved:
+            logger.info(
+                "[Subconscious] Episodic summary not saved (%s: %s); "
+                "leaving %d rows unconsolidated for retry.",
+                result.status,
+                result.reason or "no reason",
+                len(episodes),
+            )
+            return
+
+        ack_ids = set(result.source_ids)
+        if ACK_SALIENCY_SKIPPED_ROWS:
+            ack_ids.update(result.skipped_ids)
+        acked = [ep for ep in episodes if ep.get("id") and str(ep["id"]) in ack_ids]
+        if not acked:
+            return
+
+        marked = await self.memory_store.mark_episodes_consolidated(
+            [ep["id"] for ep in acked]
+        )
+        if marked is False:
+            logger.warning(
+                "[Subconscious] Could not mark %d rows consolidated; "
+                "skipping decay until the next pass.",
+                len(acked),
+            )
+            return
+
+        contents = [
+            ep.get("content")
+            for ep in acked
+            if ep.get("role") != "assistant" and ep.get("content")
+        ]
+        await self.memory_store.apply_actr_decay(contents)
 
     async def _on_chat_input(self, data: dict[str, Any]):
         """Cancel active monologue or dream generation when user speaks/sends message."""

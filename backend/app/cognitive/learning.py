@@ -1,8 +1,12 @@
 import asyncio
+import hashlib
+import inspect
 import logging
 import math
 import re
 import time
+import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from .. import clock
@@ -39,6 +43,72 @@ _BOUNDARY_MARKER_RE = re.compile(r"\[\s*/?\s*retrieved-content\s*\]", re.IGNOREC
 # add_memory's bound on raw_content; the tagged episode narrative can exceed
 # it on a long batch, and a rejected write would lose the whole consolidation.
 _MAX_RAW_SUMMARY_CHARS = 32_768
+
+# #223: outcomes of the durable episodic summary write. Only SAVED lets the
+# caller acknowledge (mark consolidated, decay) the source rows.
+EPISODIC_SAVED = "saved"
+EPISODIC_SKIPPED = "skipped"
+EPISODIC_FAILED = "failed"
+EPISODIC_CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class EpisodicWriteResult:
+    """What the episodic writer actually achieved for one batch.
+
+    `source_ids` are the message rows the saved summary represents.
+    `skipped_ids` are rows the saliency ranking deliberately left out of
+    the summary; whether those are acknowledged is the caller's policy.
+    `consolidation_key` is stable for a set of source rows, so a retry
+    after a save (but before the acknowledgment) finds the earlier summary
+    instead of writing a second one.
+    """
+
+    status: str
+    consolidation_key: str | None = None
+    source_ids: tuple[str, ...] = ()
+    skipped_ids: tuple[str, ...] = ()
+    reason: str = ""
+
+    @property
+    def saved(self) -> bool:
+        return self.status == EPISODIC_SAVED
+
+
+def episode_source_ids(episode: dict[str, Any]) -> list[str]:
+    """Message row ids one reflection episode stands for."""
+    ids = episode.get("source_ids")
+    if ids:
+        return [str(i) for i in ids if i]
+    return [str(episode["id"])] if episode.get("id") else []
+
+
+def consolidation_key_for(source_ids: list[str] | tuple[str, ...]) -> str:
+    """Stable idempotency key for a summary of exactly these rows."""
+    joined = "\n".join(sorted(set(source_ids)))
+    return "episodic:v1:" + hashlib.sha256(joined.encode()).hexdigest()
+
+
+async def await_episodic_result(task: Any) -> EpisodicWriteResult:
+    """Await a reflection task and return its episodic outcome.
+
+    A task cancelled on its own (not because the caller is being
+    cancelled) becomes a CANCELLED result, so nothing is acknowledged.
+    Anything that is not an `EpisodicWriteResult` (disabled or throttled
+    reflection) is a SKIPPED result.
+    """
+    if task is None:
+        return EpisodicWriteResult(EPISODIC_SKIPPED, reason="no_reflection_task")
+    try:
+        result = await task
+    except asyncio.CancelledError:
+        current = asyncio.current_task()
+        if current is not None and current.cancelling():
+            raise
+        return EpisodicWriteResult(EPISODIC_CANCELLED, reason="reflection_cancelled")
+    if isinstance(result, EpisodicWriteResult):
+        return result
+    return EpisodicWriteResult(EPISODIC_SKIPPED, reason="no_episodic_result")
 
 
 class ReflectionService:
@@ -458,26 +528,95 @@ class ReflectionService:
         return contradiction.get("id") if contradiction else None
 
     async def _consolidate_episodic_memory(
-        self, episodes: list[dict[str, Any]], summary_text: str
-    ) -> None:
-        """PART 3: fold the episode batch into one long-term vector memory."""
+        self,
+        episodes: list[dict[str, Any]],
+        summary_text: str,
+        skipped_ids: tuple[str, ...] = (),
+    ) -> EpisodicWriteResult:
+        """PART 3: fold the episode batch into one long-term vector memory.
+
+        #223: returns what was actually stored instead of logging and
+        returning None, so a blank summary, a false write or an I/O error
+        is never mistaken for a saved summary.
+        """
+        source_ids = tuple(
+            dict.fromkeys(i for e in episodes for i in episode_source_ids(e))
+        )
+        key = consolidation_key_for(source_ids or (summary_text,))
+
+        def result(status: str, reason: str = "") -> EpisodicWriteResult:
+            return EpisodicWriteResult(
+                status,
+                consolidation_key=key,
+                source_ids=source_ids,
+                skipped_ids=skipped_ids,
+                reason=reason,
+            )
+
         try:
-            # Calculate composite affective vectors
-            total_valence = 0.0
-            total_arousal = 0.0
-            total_dominance = 0.0
-            count = len(episodes)
-            for episode in episodes:
-                emotion_vec = episode.get("emotion_vector", {})
-                total_valence += emotion_vec.get("V", 0.0)
-                total_arousal += emotion_vec.get("Ar", 0.5)
-                total_dominance += emotion_vec.get("D", 0.5)
+            if self.vector and await self._find_saved_summary(key):
+                logger.info(
+                    "[Reflection] Episodic summary %s already stored; reusing it.",
+                    key,
+                )
+                return result(EPISODIC_SAVED, "already_saved")
 
-            avg_valence = total_valence / count if count > 0 else 0.0
-            avg_arousal = total_arousal / count if count > 0 else 0.5
-            avg_dominance = total_dominance / count if count > 0 else 0.5
+            consolidated_summary = await self._generate_episodic_summary(summary_text)
+            if not consolidated_summary:
+                logger.warning("[Reflection] Episodic summary was blank; not saved.")
+                return result(EPISODIC_FAILED, "blank_summary")
+            if not self.vector:
+                return result(EPISODIC_SKIPPED, "no_episodic_store")
 
-            consolidation_prompt = f"""
+            affect = self._composite_affect(episodes)
+            stored = await self.vector.add_memory(
+                content=consolidated_summary,
+                raw_content=summary_text[:_MAX_RAW_SUMMARY_CHARS],
+                wing="personal",
+                importance=0.6,
+                emotion=affect["arousal"],
+                valence=affect["valence"],
+                source="subconscious_consolidation",
+                metadata={
+                    "composite_valence": affect["valence"],
+                    "composite_arousal": affect["arousal"],
+                    "composite_dominance": affect["dominance"],
+                    "episode_count": len(episodes),
+                    "consolidation_key": key,
+                    "source_ids": list(source_ids),
+                },
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.error(f"Episodic memory consolidation failure: {e}")
+            return result(EPISODIC_FAILED, f"error:{type(e).__name__}")
+
+        if stored is False:
+            logger.error("[Reflection] Episodic memory write returned false.")
+            return result(EPISODIC_FAILED, "write_returned_false")
+        logger.info(
+            "[Reflection] Long-term episodic memory successfully consolidated and stored."
+        )
+        return result(EPISODIC_SAVED)
+
+    async def _find_saved_summary(self, key: str) -> bool:
+        """True when a summary with this consolidation key is already stored.
+
+        A lookup error propagates: the caller then reports a retryable
+        failure rather than risking a duplicate summary.
+        """
+        finder = getattr(self.vector, "find_memory_by_consolidation_key", None)
+        if not callable(finder):
+            return False
+        found = finder(key)
+        if inspect.isawaitable(found):
+            found = await found
+        # Only a real row id counts as a hit (str, or UUID from asyncpg).
+        return isinstance(found, (str, uuid.UUID)) and str(found) != ""
+
+    async def _generate_episodic_summary(self, summary_text: str) -> str:
+        consolidation_prompt = f"""
             Consolidate the following recent interaction episodes into a single, cohesive episodic memory summary.
             This summary should capture the essence of what was discussed, the emotional tone of both the user and the AI, and any key takeaways or relationship progression.
             {_UNTRUSTED_BOUNDARY}
@@ -487,45 +626,34 @@ class ReflectionService:
             Format: A brief, single-paragraph narrative from the AI's perspective (e.g. "We discussed...").
             """
 
-            _t0 = time.monotonic()
-            consolidation_res = await self.llm.generate(
-                consolidation_prompt,
-                model=Config.LLM_REFLECTION_MODEL,
-                options_override={"num_predict": 256},
-                role=ModelRole.COMPRESSION,
-            )
-            _measure_trace(
-                "reflection",
-                "llm_call_consolidation",
-                duration_s=time.monotonic() - _t0,
-            )
-            consolidated_summary = consolidation_res.strip()
-            if "<think>" in consolidated_summary:
-                consolidated_summary = consolidated_summary.split("</think>")[
-                    -1
-                ].strip()
+        _t0 = time.monotonic()
+        consolidation_res = await self.llm.generate(
+            consolidation_prompt,
+            model=Config.LLM_REFLECTION_MODEL,
+            options_override={"num_predict": 256},
+            role=ModelRole.COMPRESSION,
+        )
+        _measure_trace(
+            "reflection",
+            "llm_call_consolidation",
+            duration_s=time.monotonic() - _t0,
+        )
+        consolidated_summary = (consolidation_res or "").strip()
+        if "<think>" in consolidated_summary:
+            consolidated_summary = consolidated_summary.split("</think>")[-1].strip()
+        return consolidated_summary
 
-            if consolidated_summary and self.vector:
-                await self.vector.add_memory(
-                    content=consolidated_summary,
-                    raw_content=summary_text[:_MAX_RAW_SUMMARY_CHARS],
-                    wing="personal",
-                    importance=0.6,
-                    emotion=avg_arousal,
-                    valence=avg_valence,
-                    source="subconscious_consolidation",
-                    metadata={
-                        "composite_valence": avg_valence,
-                        "composite_arousal": avg_arousal,
-                        "composite_dominance": avg_dominance,
-                        "episode_count": len(episodes),
-                    },
-                )
-                logger.info(
-                    "[Reflection] Long-term episodic memory successfully consolidated and stored."
-                )
-        except Exception as e:
-            logger.error(f"Episodic memory consolidation failure: {e}")
+    @staticmethod
+    def _composite_affect(episodes: list[dict[str, Any]]) -> dict[str, float]:
+        count = len(episodes)
+        if count == 0:
+            return {"valence": 0.0, "arousal": 0.5, "dominance": 0.5}
+        vectors = [e.get("emotion_vector", {}) for e in episodes]
+        return {
+            "valence": sum(v.get("V", 0.0) for v in vectors) / count,
+            "arousal": sum(v.get("Ar", 0.5) for v in vectors) / count,
+            "dominance": sum(v.get("D", 0.5) for v in vectors) / count,
+        }
 
     async def _decay_relationship_graph(self) -> None:
         """PART 4: Hebbian decay -- unrelated facts fade unless reinforced."""
@@ -537,7 +665,7 @@ class ReflectionService:
             except Exception as e:
                 logger.error(f"[Reflection] Graph decay failed: {e}")
 
-    async def _consolidate(self, episodes: list[dict[str, Any]]):
+    async def _consolidate(self, episodes: list[dict[str, Any]]) -> EpisodicWriteResult:
         """
         Background Solid State Consolidation (Section 7):
         1. Fact Resolution (Deduplication & Gating)
@@ -545,21 +673,39 @@ class ReflectionService:
 
         Episodes now use the enriched schema (Section 6.1 -- Tulving + Amory):
         {id, event, context, emotion_vector, appraisal, relationship_delta, response}
+
+        #223: returns the episodic summary outcome. Fact, persona and graph
+        steps keep reporting their own partial failures in the log; they do
+        not count as a durable episodic save.
         """
         self.is_reflecting = True
         try:
+            all_ids = [i for e in episodes for i in episode_source_ids(e)]
             episodes = self._rank_episodes_by_saliency(episodes)
+            kept = {i for e in episodes for i in episode_source_ids(e)}
+            skipped_ids = tuple(dict.fromkeys(i for i in all_ids if i not in kept))
             summary_text = self._build_episode_summary(episodes)
 
             await self._consolidate_facts(summary_text)
             await self._consolidate_persona(summary_text)
-            await self._consolidate_episodic_memory(episodes, summary_text)
+            episodic = await self._consolidate_episodic_memory(
+                episodes, summary_text, skipped_ids
+            )
             await self._decay_relationship_graph()
 
-            logger.info("[Reflection] Semantic Mesh Consolidation Complete.")
+            logger.info(
+                "[Reflection] Semantic Mesh Consolidation Complete (episodic=%s).",
+                episodic.status,
+            )
+            return episodic
 
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
             logger.error(f"[Reflection] Critical Consolidation Failure: {e}")
+            return EpisodicWriteResult(
+                EPISODIC_FAILED, reason=f"error:{type(e).__name__}"
+            )
         finally:
             self.is_reflecting = False
             self.reflection_done.set()  # Unblock waiters

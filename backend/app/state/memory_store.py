@@ -4929,10 +4929,37 @@ class MemoryStore:
             self._invalidate_l1_cache()
         return relinked
 
-    async def mark_episodes_consolidated(self, message_ids: list[str]):
-        """Marks specific dialogue messages as consolidated to avoid duplicate processing."""
+    async def find_memory_by_consolidation_key(self, key: str) -> str | None:
+        """Id of a stored episodic summary with this consolidation key (#223).
+
+        Errors propagate on purpose: a caller that cannot tell whether the
+        summary exists must not write a second one.
+        """
+        async with self.pool.acquire() as conn:
+            if self.is_sqlite:
+                rows = await conn.fetch(
+                    "SELECT id FROM memories "
+                    "WHERE json_extract(metadata, '$.consolidation_key') = ? LIMIT 1",
+                    key,
+                )
+            else:
+                rows = await conn.fetch(
+                    "SELECT id FROM memories "
+                    "WHERE metadata->>'consolidation_key' = $1 LIMIT 1",
+                    key,
+                )
+        if isinstance(rows, list) and rows:
+            return rows[0]["id"]
+        return None
+
+    async def mark_episodes_consolidated(self, message_ids: list[str]) -> bool:
+        """Marks specific dialogue messages as consolidated to avoid duplicate processing.
+
+        Returns False when the update failed, so the caller can hold back
+        work (like ACT-R decay) that must only follow a real acknowledgment.
+        """
         if not message_ids:
-            return
+            return True
         try:
             async with self.pool.acquire() as conn:
                 where, args = self._in_predicate("id", message_ids)
@@ -4946,6 +4973,8 @@ class MemoryStore:
                 )
         except Exception as e:
             logger.error(f"Failed to mark episodes consolidated: {e}")
+            return False
+        return True
 
     @staticmethod
     def _parse_actr_created_at(created_at, current_time):
