@@ -31,7 +31,7 @@ repos:
         # docs/brain-v4: 00-origin and 07-partner-architecture quote Aniket
         # verbatim, typos included, on purpose; research/ holds unedited
         # reports and prompts from Codex and the critics.
-        exclude: (?x)^(.*package-lock\.json|.*pnpm-lock\.yaml|.*yarn\.lock|.*schema\.prisma|\.agents/.*|.*test_identity\.py|.*test_performance\.py|backend/app/state/memory_store\.py|docs/brain-research-v3/research/neuro/.*\.md|docs/brain-v4/(00-origin|07-partner-architecture)\.md|docs/brain-v4/research/.*)$
+        exclude: (?x)^(.*package-lock\.json|.*pnpm-lock\.yaml|.*yarn\.lock|\.agents/.*|.*test_identity\.py|.*test_performance\.py|backend/app/state/memory_store\.py|docs/brain-research-v3/research/neuro/.*\.md|docs/brain-v4/(00-origin|07-partner-architecture)\.md|docs/brain-v4/research/.*)$
 
   # Mirrors CI's blocking D/E/F complexity gate (code-quality job). radon exits
   # 0 even when it finds something, so the hook fails on any output. Keep the

@@ -67,11 +67,9 @@ docker compose -f docker-compose.infra.yml -f docker-compose.prod.yml down -v
 # 2. Start Infrastructure
 docker compose -f docker-compose.infra.yml up -d
 
-# 3. Hydrate Mesh & Database
+# 3. Hydrate the mesh (the backend creates its database tables on boot)
 cd backend
 python scripts/bootstrap/setup_nats_streams.py
-cd ../frontend
-npx prisma db push
 ```
 
 ### B. Multimodal Development (Vision)

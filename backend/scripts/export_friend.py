@@ -3,8 +3,8 @@
 State spans four stores that have to move together, or the restored friend
 is missing part of itself:
 
-- Postgres: 9 tables (`db/schema.sql` is the schema of record -- Prisma only
-  covers 3 of the 9).
+- Postgres: 9 tables (`db/schema.sql` plus the three tables
+  `app/runtime_bootstrap.py` creates).
 - Neo4j: the `:Agent` / `:Entity` subgraph.
 - `backend/.identity_state/`: `personality.json`, `history.json` (carries
   the `persona_seeded_at` marker), `identity_core.db`.

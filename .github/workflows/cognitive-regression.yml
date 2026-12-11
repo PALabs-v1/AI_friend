@@ -10,12 +10,10 @@ on:
     branches: [main, master]
     paths:
       - 'backend/**'
-      - 'frontend/prisma/**'
   pull_request:
     branches: [main, master]
     paths:
       - 'backend/**'
-      - 'frontend/prisma/**'
 
 jobs:
   cognitive-tests:
