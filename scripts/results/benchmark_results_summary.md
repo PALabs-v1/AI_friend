@@ -272,13 +272,15 @@
 
 ---
 
-### Dimension 12 — Paralinguistic & Affective Realism
+### Dimension 12 — Paralinguistic & Affective Realism (heuristic proxy, not measured)
 
-| Condition | **Tag Precision** | **Filler Rate** |
+Same formula-derived figures as Module 4, which explains them: no acoustic
+tags are counted, and there is no measured industry baseline (#226).
+
+| Condition | Tag precision (proxy) | Filler rate (proxy, words/turn) |
 |---|---|---|
-| Low Stress | **0.953** | 0.12 |
-| High Stress | **0.944** | 0.42 |
-| Industry Baseline | 0.743 | 1.85 |
+| Low Stress | 0.953 | 0.12 |
+| High Stress | 0.944 | 0.42 |
 
 ---
 

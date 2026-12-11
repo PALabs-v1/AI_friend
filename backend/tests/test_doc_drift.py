@@ -296,3 +296,36 @@ def test_the_snapshot_checks_catch_the_old_ort_claim():
     claims = list(_dependency_claims(match.group(2), set(_workspace_crates())))
     assert claims == [("ort", False)]
     assert "ort" not in deps
+
+
+# --- paralinguistic figures are labelled as the proxies they are (#226)
+
+BENCHMARK_SUMMARY = REPO_ROOT / "scripts" / "results" / "benchmark_results_summary.md"
+_PROXY_FIGURES = re.compile(r"\b(?:0\.953|0\.944|95\.3%|94\.4%)")
+_FORMULA_BASELINE = re.compile(r"\b(?:0\.743|74\.3%)")
+
+
+def _sections(markdown: str) -> list[tuple[str, list[str]]]:
+    sections: list[tuple[str, list[str]]] = [("", [])]
+    for line in markdown.splitlines():
+        if line.startswith("#"):
+            sections.append((line, []))
+        else:
+            sections[-1][1].append(line)
+    return sections
+
+
+def test_tag_precision_tables_in_the_summary_are_labelled_proxies():
+    for heading, lines in _sections(BENCHMARK_SUMMARY.read_text(encoding="utf-8")):
+        rows = [line for line in lines if line.startswith("|")]
+        tag_rows = [
+            row
+            for row in rows
+            if _PROXY_FIGURES.search(row) and "proxy" not in row.lower()
+        ]
+        if not tag_rows:
+            continue
+        assert "proxy" in heading.lower(), (heading, tag_rows)
+        # The 0.743 "industry baseline" is 0.78x the low-stress proxy, not a
+        # system that was run, so no table in these sections presents it.
+        assert not [row for row in rows if _FORMULA_BASELINE.search(row)], heading
