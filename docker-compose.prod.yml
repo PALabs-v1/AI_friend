@@ -589,7 +589,12 @@ services:
       args:
         NEXT_PUBLIC_BACKEND_URL: ${NEXT_PUBLIC_BACKEND_URL:-http://127.0.0.1:8000}
         NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL:-ws://127.0.0.1:7880}
-        NEXT_PUBLIC_BACKEND_ACCESS_KEY: ${NEXT_PUBLIC_BACKEND_ACCESS_KEY:-}
+    # Read at runtime by the server-side proxy (app/api/backend/[...path]),
+    # never inlined into the browser bundle (ANI-12). The proxy reaches the
+    # backend over the compose network by service name.
+    environment:
+      BACKEND_INTERNAL_URL: http://signaling:8000
+      BACKEND_ACCESS_KEY: ${BACKEND_ACCESS_KEY:-}
     container_name: frontend
     ports:
       - "127.0.0.1:3000:3000"

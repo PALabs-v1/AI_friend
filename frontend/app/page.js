@@ -5,8 +5,7 @@ import Link from 'next/link';
 import AssistantCircle from '../components/AssistantCircle';
 import { useWebRTCVoice } from '../hooks/useWebRTCVoice';
 import { motion, AnimatePresence } from 'framer-motion';
-
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+import { backendUrl } from '../lib/api';
 
 export default function Home() {
     const { isConnected, isConnecting, state, visemeLevel, startRecording } = useWebRTCVoice();
@@ -41,7 +40,9 @@ export default function Home() {
     // Handle Backend Vision Toggle
     const toggleVision = async (source) => {
         try {
-            const res = await fetch(`${BACKEND_URL}/vision/toggle?source=${source}`, {
+            // Through the server-side proxy so the access key is attached;
+            // a bare call to the backend was rejected once a key was set.
+            const res = await fetch(`${backendUrl('/vision/toggle')}?source=${encodeURIComponent(source)}`, {
                 method: 'POST'
             });
             if (res.ok) {

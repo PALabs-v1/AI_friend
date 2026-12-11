@@ -51,12 +51,27 @@ export function useChatSocket() {
     useEffect(() => {
         closedByUnmount.current = false;
 
-        function connect() {
+        function scheduleReconnect() {
+            if (closedByUnmount.current) return;
+            const delay = Math.min(
+                RECONNECT_MAX_MS,
+                RECONNECT_BASE_MS * 2 ** reconnectAttempt.current
+            );
+            reconnectAttempt.current += 1;
+            reconnectTimer.current = setTimeout(connect, delay);
+        }
+
+        async function connect() {
             let ws;
             try {
-                ws = new WebSocket(backendWsUrl('/api/chat/ws'));
+                // Each attempt mints a fresh single-use ticket; a ticket from
+                // an earlier attempt is already spent or expired.
+                const url = await backendWsUrl('/api/chat/ws');
+                if (closedByUnmount.current) return;
+                ws = new WebSocket(url);
             } catch {
                 setError('Could not open a chat connection.');
+                scheduleReconnect();
                 return;
             }
             wsRef.current = ws;
@@ -84,13 +99,7 @@ export function useChatSocket() {
             ws.onclose = () => {
                 setConnected(false);
                 wsRef.current = null;
-                if (closedByUnmount.current) return;
-                const delay = Math.min(
-                    RECONNECT_MAX_MS,
-                    RECONNECT_BASE_MS * 2 ** reconnectAttempt.current
-                );
-                reconnectAttempt.current += 1;
-                reconnectTimer.current = setTimeout(connect, delay);
+                scheduleReconnect();
             };
         }
 

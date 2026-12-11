@@ -27,7 +27,7 @@ from app.contracts import ChatOutput
 from main import app
 
 WS_PATH = "/api/chat/ws"
-AUTH_QS = "?key=test-key"
+AUTH_HEADERS = {"x-backend-key": "test-key"}
 
 
 @pytest.fixture(autouse=True)
@@ -72,12 +72,43 @@ def test_rejects_a_connection_with_no_key_configured_and_missing(client, monkeyp
 
 def test_rejects_a_connection_with_the_wrong_key(client):
     with pytest.raises(WebSocketDenialResponse):
-        with client.websocket_connect(f"{WS_PATH}?key=wrong"):
+        with client.websocket_connect(WS_PATH, headers={"x-backend-key": "wrong"}):
+            pass
+
+
+def test_rejects_the_access_key_in_the_query_string(client):
+    """ANI-12: the key must never travel in a URL."""
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(f"{WS_PATH}?key=test-key"):
+            pass
+
+
+def test_ticket_mint_requires_the_key(client):
+    assert client.post("/api/chat/ticket").status_code == 401
+
+
+def test_browser_flow_connects_with_a_one_time_ticket(client):
+    minted = client.post("/api/chat/ticket", headers=AUTH_HEADERS)
+    assert minted.status_code == 200
+    body = minted.json()
+    assert body["ticket"] and body["expires_in"] > 0
+
+    with client.websocket_connect(f"{WS_PATH}?ticket={body['ticket']}"):
+        pass
+    # Single use: the same ticket cannot open a second socket.
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(f"{WS_PATH}?ticket={body['ticket']}"):
+            pass
+
+
+def test_rejects_an_unknown_ticket(client):
+    with pytest.raises(WebSocketDenialResponse):
+        with client.websocket_connect(f"{WS_PATH}?ticket=not-a-real-ticket"):
             pass
 
 
 def test_accepts_a_connection_with_the_correct_key(client):
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}"):
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS):
         pass  # connecting and closing cleanly is the assertion
 
 
@@ -88,7 +119,7 @@ def test_sending_text_publishes_a_chat_input_with_a_turn_id(client):
         published.append((subject, data))
 
     chat_bridge.publish = _fake_publish  # bypass BaseAgent/NATS entirely
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}") as ws:
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws:
         ws.send_text("hello friend")
         import time
 
@@ -108,7 +139,7 @@ def test_blank_messages_are_not_published(client):
         published.append((subject, data))
 
     chat_bridge.publish = _fake_publish
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}") as ws:
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws:
         ws.send_text("   ")
         import time
 
@@ -118,7 +149,7 @@ def test_blank_messages_are_not_published(client):
 
 
 def test_a_chat_output_message_is_forwarded_to_the_connected_socket(client):
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}") as ws:
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws:
         # Nothing calls the mesh here -- simulate what BaseAgent.subscribe's
         # handler would do on a real chat.output delivery.
         import asyncio
@@ -137,8 +168,8 @@ def test_a_chat_output_message_is_forwarded_to_the_connected_socket(client):
 def test_two_connections_both_receive_the_same_broadcast(client):
     import asyncio
 
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}") as ws1:
-        with client.websocket_connect(f"{WS_PATH}{AUTH_QS}") as ws2:
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws1:
+        with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws2:
             asyncio.run(
                 chat_bridge._on_chat_output(
                     ChatOutput(content="broadcast", turn_id="t2").model_dump()
@@ -150,7 +181,7 @@ def test_two_connections_both_receive_the_same_broadcast(client):
 
 def test_closing_a_connection_detaches_its_listener_queue(client):
     assert len(chat_bridge._listeners) == 0
-    with client.websocket_connect(f"{WS_PATH}{AUTH_QS}"):
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS):
         assert len(chat_bridge._listeners) == 1
     assert len(chat_bridge._listeners) == 0
 
@@ -158,7 +189,7 @@ def test_closing_a_connection_detaches_its_listener_queue(client):
 def test_chat_rejects_connections_when_the_mesh_is_not_ready(client):
     chat_bridge._started = False
     with pytest.raises(WebSocketDisconnect) as exc_info:
-        with client.websocket_connect(f"{WS_PATH}{AUTH_QS}"):
+        with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS):
             pass
     assert exc_info.value.code == 1013
 

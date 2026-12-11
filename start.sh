@@ -40,6 +40,19 @@ set -a
 # shellcheck disable=SC1091
 source .env
 set +a
+# The backend now refuses requests when no access key is configured, and the
+# frontend's server-side proxy needs the same key (ANI-12). Generate one into
+# .env on first launch so a fresh checkout still starts with no manual step.
+if [ -z "${BACKEND_ACCESS_KEY:-}" ]; then
+    BACKEND_ACCESS_KEY="$(openssl rand -hex 32 2>/dev/null || python3 -c 'import secrets; print(secrets.token_hex(32))')"
+    if grep -q '^BACKEND_ACCESS_KEY=' .env; then
+        sed -i.bak "s|^BACKEND_ACCESS_KEY=.*|BACKEND_ACCESS_KEY=${BACKEND_ACCESS_KEY}|" .env && rm -f .env.bak
+    else
+        printf '\nBACKEND_ACCESS_KEY=%s\n' "$BACKEND_ACCESS_KEY" >> .env
+    fi
+    export BACKEND_ACCESS_KEY
+    echo "==> Generated BACKEND_ACCESS_KEY in .env"
+fi
 # The signaling service writes the gitignored persona and voice enrollment
 # files through bind mounts. Match its runtime UID/GID to the user who owns
 # this checkout so a normal non-root Docker launch can persist those files.

@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Room, RoomEvent, ConnectionState, Track, createLocalAudioTrack } from 'livekit-client';
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
+import { backendUrl } from '@/lib/api';
+
 const LIVEKIT_URL = process.env.NEXT_PUBLIC_LIVEKIT_URL || 'ws://localhost:7880';
-const BACKEND_ACCESS_KEY = process.env.NEXT_PUBLIC_BACKEND_ACCESS_KEY || '';
 
 // Persistent module-level room singleton to survive React StrictMode mount/unmount cycles
 let sharedRoom = null;
@@ -35,10 +35,8 @@ async function getOrInitRoom() {
 
         // 1. Fetch token
         const participantId = `user_${Date.now().toString(36)}`;
-        const tokenUrl = BACKEND_ACCESS_KEY
-            ? `${BACKEND_URL}/token?key=${encodeURIComponent(BACKEND_ACCESS_KEY)}&participant=${participantId}`
-            : `${BACKEND_URL}/token?participant=${participantId}`;
-        const res = await fetch(tokenUrl);
+        // Goes through the server-side proxy, which adds the access key.
+        const res = await fetch(`${backendUrl('/token')}?participant=${encodeURIComponent(participantId)}`);
         if (!res.ok) throw new Error("Failed to fetch token from backend");
         const { token, url } = await res.json();
 
