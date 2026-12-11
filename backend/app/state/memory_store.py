@@ -4586,146 +4586,155 @@ class MemoryStore:
         Updates last_recalled_at and increments recall_count (ACT-R frequency).
         This strengthens the base-level activation for recently accessed memories.
         Also performs emotional habituation / PTSD extinction decay under neutral/positive context.
+
+        Rows are matched on content *within the recalled memory's wing* (#308):
+        the same sentence stored in two wings is two memories, and recalling one
+        must not strengthen or habituate the other. A memory dict with no wing
+        (older callers) is matched on content alone, as before.
         """
         try:
-            contents = [
-                memory["content"] for memory in memories if memory.get("content")
-            ]
-            if not contents:
+            groups: dict[str | None, list[str]] = {}
+            for memory in memories:
+                content = memory.get("content")
+                if content:
+                    groups.setdefault(memory.get("wing"), []).append(content)
+            if not groups:
                 return
             async with self.pool.acquire() as conn:
-                if self.is_sqlite:
-                    placeholders = ",".join("?" for _ in contents)
-                    try:
-                        if current_time is not None:
-                            params = [
-                                current_time,
-                                current_valence,
-                                current_valence,
-                            ] + contents
-                            time_placeholder = "?"
-                        else:
-                            params = [current_valence, current_valence] + contents
-                            time_placeholder = "CURRENT_TIMESTAMP"
-
-                        await conn.execute(
-                            """
-                            UPDATE memories
-                            SET last_recalled_at = """
-                            f"{time_placeholder}"  # nosec B608 - time_placeholder is one of the fixed literals set above, never user input
-                            """,
-                                 recall_count = recall_count + 1,
-                                 emotional_weight = CASE
-                                     WHEN valence < -0.4 AND ? >= 0.0 THEN emotional_weight * 0.95
-                                     ELSE emotional_weight
-                                 END,
-                                 importance_score = CASE
-                                     WHEN valence < -0.4 AND ? >= 0.0 THEN importance_score * 0.98
-                                     ELSE importance_score
-                                 END
-                            WHERE content IN ("""
-                            f"{placeholders}"  # nosec B608 - placeholders is the ?-count marker string generated above, never user input
-                            """)
-                            """,
-                            *params,
-                        )
-                    except Exception as sq_err:
-                        logger.warning(
-                            f"Decay refresh failed, falling back to legacy: {sq_err}"
-                        )
-                        if current_time is not None:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = ?,
-                                     recall_count = recall_count + 1
-                                WHERE content IN ("""
-                                f"{placeholders}"  # nosec B608 - placeholders is the ?-count marker string generated above, never user input
-                                """)
-                                """,
-                                current_time,
-                                *contents,
-                            )
-                        else:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = CURRENT_TIMESTAMP,
-                                     recall_count = recall_count + 1
-                                WHERE content IN ("""
-                                f"{placeholders}"  # nosec B608 - placeholders is the ?-count marker string generated above, never user input
-                                """)
-                                """,
-                                *contents,
-                            )
-                else:
-                    try:
-                        if current_time is not None:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = $3,
-                                     recall_count = recall_count + 1,
-                                     emotional_weight = CASE
-                                         WHEN valence < -0.4 AND $2 >= 0.0 THEN emotional_weight * 0.95
-                                         ELSE emotional_weight
-                                     END,
-                                     importance_score = CASE
-                                         WHEN valence < -0.4 AND $2 >= 0.0 THEN importance_score * 0.98
-                                         ELSE importance_score
-                                     END
-                                WHERE content = ANY($1)
-                                """,
-                                contents,
-                                current_valence,
-                                current_time,
-                            )
-                        else:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = CURRENT_TIMESTAMP,
-                                     recall_count = recall_count + 1,
-                                     emotional_weight = CASE
-                                         WHEN valence < -0.4 AND $2 >= 0.0 THEN emotional_weight * 0.95
-                                         ELSE emotional_weight
-                                     END,
-                                     importance_score = CASE
-                                         WHEN valence < -0.4 AND $2 >= 0.0 THEN importance_score * 0.98
-                                         ELSE importance_score
-                                     END
-                                WHERE content = ANY($1)
-                                """,
-                                contents,
-                                current_valence,
-                            )
-                    except Exception as pg_err:
-                        logger.warning(
-                            f"Decay refresh failed, falling back to legacy: {pg_err}"
-                        )
-                        if current_time is not None:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = $2,
-                                     recall_count = recall_count + 1
-                                WHERE content = ANY($1)
-                                """,
-                                contents,
-                                current_time,
-                            )
-                        else:
-                            await conn.execute(
-                                """
-                                UPDATE memories
-                                SET last_recalled_at = CURRENT_TIMESTAMP,
-                                     recall_count = recall_count + 1
-                                WHERE content = ANY($1)
-                                """,
-                                contents,
-                            )
+                for wing, contents in groups.items():
+                    await self._refresh_memory_group(
+                        conn, contents, wing, current_valence, current_time
+                    )
         except Exception as e:
             logger.error(f"Failed to refresh memories: {e}")
+
+    async def _refresh_memory_group(
+        self, conn, contents: list[str], wing, current_valence: float, current_time
+    ) -> None:
+        """One `_refresh_memories` UPDATE for the memories of one wing."""
+        if self.is_sqlite:
+            placeholders = ",".join("?" for _ in contents)
+            wing_clause = "" if wing is None else " AND wing = ?"
+            wing_params = [] if wing is None else [wing]
+            try:
+                if current_time is not None:
+                    params = [
+                        current_time,
+                        current_valence,
+                        current_valence,
+                    ] + contents
+                    time_placeholder = "?"
+                else:
+                    params = [current_valence, current_valence] + contents
+                    time_placeholder = "CURRENT_TIMESTAMP"
+
+                await conn.execute(
+                    """
+                    UPDATE memories
+                    SET last_recalled_at = """
+                    f"{time_placeholder}"  # nosec B608 - time_placeholder is one of the fixed literals set above, never user input
+                    """,
+                         recall_count = recall_count + 1,
+                         emotional_weight = CASE
+                             WHEN valence < -0.4 AND ? >= 0.0 THEN emotional_weight * 0.95
+                             ELSE emotional_weight
+                         END,
+                         importance_score = CASE
+                             WHEN valence < -0.4 AND ? >= 0.0 THEN importance_score * 0.98
+                             ELSE importance_score
+                         END
+                    WHERE content IN ("""
+                    f"{placeholders}"  # nosec B608 - placeholders is the ?-count marker string generated above, never user input
+                    ")"
+                    f"{wing_clause}"  # nosec B608 - wing_clause is one of two fixed literals, never user input
+                    """
+                    """,
+                    *params,
+                    *wing_params,
+                )
+            except Exception as sq_err:
+                logger.warning(
+                    f"Decay refresh failed, falling back to legacy: {sq_err}"
+                )
+                time_params = [] if current_time is None else [current_time]
+                time_value = "CURRENT_TIMESTAMP" if current_time is None else "?"
+                await conn.execute(
+                    """
+                    UPDATE memories
+                    SET last_recalled_at = """
+                    f"{time_value}"  # nosec B608 - time_value is one of two fixed literals, never user input
+                    """,
+                         recall_count = recall_count + 1
+                    WHERE content IN ("""
+                    f"{placeholders}"  # nosec B608 - placeholders is the ?-count marker string generated above, never user input
+                    ")"
+                    f"{wing_clause}"  # nosec B608 - wing_clause is one of two fixed literals, never user input
+                    """
+                    """,
+                    *time_params,
+                    *contents,
+                    *wing_params,
+                )
+            return
+
+        # Postgres: $1 contents, $2 valence, then the optional time and wing.
+        params: list = [contents, current_valence]
+        if current_time is not None:
+            params.append(current_time)
+            time_value = f"${len(params)}"
+        else:
+            time_value = "CURRENT_TIMESTAMP"
+        wing_clause = ""
+        if wing is not None:
+            params.append(wing)
+            wing_clause = f" AND wing = ${len(params)}"
+        try:
+            await conn.execute(
+                """
+                UPDATE memories
+                SET last_recalled_at = """
+                f"{time_value}"  # nosec B608 - time_value is a fixed literal or a $n marker built above, never user input
+                """,
+                     recall_count = recall_count + 1,
+                     emotional_weight = CASE
+                         WHEN valence < -0.4 AND $2 >= 0.0 THEN emotional_weight * 0.95
+                         ELSE emotional_weight
+                     END,
+                     importance_score = CASE
+                         WHEN valence < -0.4 AND $2 >= 0.0 THEN importance_score * 0.98
+                         ELSE importance_score
+                     END
+                WHERE content = ANY($1)"""
+                f"{wing_clause}"  # nosec B608 - wing_clause is empty or a $n marker built above, never user input
+                """
+                """,
+                *params,
+            )
+        except Exception as pg_err:
+            logger.warning(f"Decay refresh failed, falling back to legacy: {pg_err}")
+            # The legacy statement has no $2; renumber the time and wing.
+            legacy: list = [contents]
+            legacy_time = "CURRENT_TIMESTAMP"
+            if current_time is not None:
+                legacy.append(current_time)
+                legacy_time = f"${len(legacy)}"
+            legacy_wing = ""
+            if wing is not None:
+                legacy.append(wing)
+                legacy_wing = f" AND wing = ${len(legacy)}"
+            await conn.execute(
+                """
+                UPDATE memories
+                SET last_recalled_at = """
+                f"{legacy_time}"  # nosec B608 - legacy_time is a fixed literal or a $n marker built above, never user input
+                """,
+                     recall_count = recall_count + 1
+                WHERE content = ANY($1)"""
+                f"{legacy_wing}"  # nosec B608 - legacy_wing is empty or a $n marker built above, never user input
+                """
+                """,
+                *legacy,
+            )
 
     async def get_recent_unconsolidated_episodes(self, limit: int = 10):
         """Fetches recent user and assistant dialogue entries from messages for consolidation within 24 hours."""
@@ -5026,8 +5035,9 @@ class MemoryStore:
         return to_delete, to_update
 
     async def _archive_and_delete_decayed_memories(self, conn, to_delete: list) -> None:
-        """Copy pruned rows to `archived_memories`, delete them from the
-        active table (and Qdrant), for whichever backend `conn` is."""
+        """Copy pruned rows to `archived_memories` and delete them from the
+        active table, for whichever backend `conn` is. Qdrant is cleaned up
+        separately by `_delete_decayed_vectors`, after the SQL commits."""
         if self.is_sqlite:
             placeholders = ",".join("?" for _ in to_delete)
             archive_sql = f"""
@@ -5133,7 +5143,17 @@ class MemoryStore:
             # Delete from memories
             await conn.execute("DELETE FROM memories WHERE id = ANY($1)", to_delete)
 
-        # Delete from Qdrant if active
+        logger.info(
+            f"🗑️ Pruned {len(to_delete)} memories with base activation below {self.pruning_threshold} to subconscious archive."
+        )
+
+    async def _delete_decayed_vectors(self, to_delete: list) -> None:
+        """Remove pruned memories from Qdrant.
+
+        Called after the SQL archive+delete has committed and its connection
+        is back in the pool (#308), so a slow vector store never holds a
+        database connection.
+        """
         if self.qdrant_store and self.qdrant_store.client:
             try:
                 from qdrant_client.http import models
@@ -5147,10 +5167,6 @@ class MemoryStore:
                 )
             except Exception as qe:
                 logger.error(f"Failed to delete points from Qdrant: {qe}")
-
-        logger.info(
-            f"🗑️ Pruned {len(to_delete)} memories with base activation below {self.pruning_threshold} to subconscious archive."
-        )
 
     async def _apply_importance_updates(self, conn, to_update: list) -> None:
         if self.is_sqlite:
@@ -5233,21 +5249,37 @@ class MemoryStore:
                     *args,
                 )
 
-                if not rows:
-                    return
+            if not rows:
+                return
 
-                # 2. Decide which rows get pruned vs. softened
-                to_delete, to_update = self._compute_actr_decay(rows, current_time)
+            # 2. Decide which rows get pruned vs. softened. CPU-only, so it
+            # runs with no connection held (#308).
+            to_delete, to_update = self._compute_actr_decay(rows, current_time)
 
-                # 3. Execute Archiving, Deletions and Updates
-                if to_delete:
-                    await self._archive_and_delete_decayed_memories(conn, to_delete)
+            # 3. Archive, delete and update in one transaction on Postgres, so
+            # a failure cannot leave a row both archived and still active, or
+            # deleted without its archive copy.
+            async with self.pool.acquire() as conn:
 
-                if to_update:
-                    await self._apply_importance_updates(conn, to_update)
+                async def _write(conn=conn):
+                    if to_delete:
+                        await self._archive_and_delete_decayed_memories(conn, to_delete)
+                    if to_update:
+                        await self._apply_importance_updates(conn, to_update)
+                    # 4. Permanent Cleanup on archived_memories based on biological timelines
+                    await self._cleanup_expired_archived_memories(conn, current_time)
 
-                # 4. Permanent Cleanup on archived_memories based on biological timelines
-                await self._cleanup_expired_archived_memories(conn, current_time)
+                transaction = getattr(conn, "transaction", None)
+                if not self.is_sqlite and callable(transaction):
+                    async with transaction():
+                        await _write()
+                else:
+                    await _write()
+
+            # 5. Vector-store cleanup, after the SQL commit and with no
+            # connection held.
+            if to_delete:
+                await self._delete_decayed_vectors(to_delete)
 
             # Pruning and importance decay change what search over the active
             # `memories` table should return, so drop the L1 cache when either

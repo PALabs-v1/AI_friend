@@ -159,7 +159,9 @@ async def _ensure_database_schema() -> None:
             db_file = dsn.replace("sqlite:///", "")
         elif dsn == "sqlite:///:memory:":
             db_file = ":memory:"
-        SQLiteConnection(db_file)
+        # Opened only to create or upgrade the schema; close it so the file
+        # handle does not outlive bootstrap (#308).
+        await SQLiteConnection(db_file).close()
         logger.info("[Bootstrap] SQLite database schema and core tables verified.")
         return
 
@@ -170,7 +172,7 @@ async def _ensure_database_schema() -> None:
 
         from .state.sqlite_fallback import SQLiteConnection
 
-        SQLiteConnection("app.db")
+        await SQLiteConnection("app.db").close()
         logger.info(
             "[Bootstrap] SQLite database schema and core tables verified via fallback."
         )
@@ -194,10 +196,20 @@ async def _ensure_database_schema() -> None:
                 id UUID PRIMARY KEY,
                 started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                 ended_at TIMESTAMP WITH TIME ZONE,
-                metadata JSONB
+                metadata JSONB,
+                trust_benevolence DOUBLE PRECISION DEFAULT 0.5,
+                trust_competence DOUBLE PRECISION DEFAULT 0.5,
+                trust_integrity DOUBLE PRECISION DEFAULT 0.5
             );
             """
         )
+        # Bring a sessions table made by an older bootstrap up to schema.sql
+        # (#308): ConversationHistoryStore reads and writes these columns.
+        for column in ("trust_benevolence", "trust_competence", "trust_integrity"):
+            await conn.execute(
+                f"ALTER TABLE sessions ADD COLUMN IF NOT EXISTS {column} "  # nosec B608 - column is one of three fixed names above
+                "DOUBLE PRECISION DEFAULT 0.5"
+            )
         await conn.execute(
             """
             CREATE TABLE IF NOT EXISTS messages (

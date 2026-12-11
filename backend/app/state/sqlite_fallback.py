@@ -115,6 +115,14 @@ class SQLiteConnection:
         self._lock = threading.Lock()
         self._create_schema()
 
+    async def close(self) -> None:
+        """Close the sqlite3 connection. Safe to call more than once."""
+        await asyncio.to_thread(self._sync_close)
+
+    def _sync_close(self) -> None:
+        with self._lock:
+            self.conn.close()
+
     def _create_schema(self):
         """Create every table and bring an older database up to date.
 
@@ -503,8 +511,16 @@ class SQLiteConnection:
         with self._lock:
             cursor = self.conn.cursor()
             try:
-                # Handle multiple SQL statements separated by semicolons
-                if ";" in translated and len(translated.strip().split(";")) > 2:
+                # Handle multiple SQL statements separated by semicolons.
+                # executescript takes no parameters, so it is only used for a
+                # parameterless script; a statement with arguments goes to
+                # execute(), which binds them (a ';' inside a quoted value
+                # used to send it down the script path and drop its args).
+                if (
+                    not cleaned_args
+                    and ";" in translated
+                    and len(translated.strip().split(";")) > 2
+                ):
                     cursor.executescript(translated)
                 else:
                     cursor.execute(translated, cleaned_args)
@@ -587,4 +603,5 @@ class SQLitePool:
         return SQLitePoolAcquisition(self.connection)
 
     async def close(self):
-        pass
+        """Close the one shared connection, releasing its file handle."""
+        await self.connection.close()
