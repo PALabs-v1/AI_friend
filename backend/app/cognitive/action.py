@@ -11,6 +11,7 @@ from typing import Any
 
 from ..config import Config
 from ..errors import AgentError
+from ..llm.errors import ModelUnavailable
 from ..llm.model_roles import ModelRole
 from ..persona.biography import BIOGRAPHY_SOURCE
 from .decision import ActionPlan
@@ -1620,9 +1621,12 @@ class ActionService:
                     yield {"type": "content", "data": _SAFE_FALLBACK_LINE}
                     yield {"type": "done", "data": "finished"}
 
-            except TimeoutError:
+            except (TimeoutError, ModelUnavailable) as exc:
+                # ModelTimeout is a TimeoutError. A model that is down gets the
+                # same spoken fallback instead of an error event.
                 logger.warning(
-                    "[Action] Stream timed out after %ss; emitting graceful fallback.",
+                    "[Action] Stream failed (%s) within %ss; emitting graceful fallback.",
+                    type(exc).__name__,
                     stream_budget,
                 )
                 yield {

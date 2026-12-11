@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from ..config import Config
 from ..llm import build_llm_client
+from ..llm.errors import ModelError
 from ..llm.model_roles import ModelRole
 from ..persona.authoring import IMMUTABLE_CORE
 from ..persona.compiler import PersonaCompilationError, compile_persona
@@ -146,6 +147,8 @@ async def compile_persona_endpoint(body: CompileRequest):
         compiled = await compile_persona(body.description, llm=client)
     except PersonaCompilationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ModelError as exc:
+        raise HTTPException(status_code=503, detail="model unavailable") from exc
     finally:
         await client.close()
 
@@ -172,6 +175,8 @@ async def dry_run_chat_endpoint(body: DryRunChatRequest):
             system=system_prompt,
             role=ModelRole.REALIZATION,
         )
+    except ModelError as exc:
+        raise HTTPException(status_code=503, detail="model unavailable") from exc
     finally:
         await client.close()
     return {"reply": reply}

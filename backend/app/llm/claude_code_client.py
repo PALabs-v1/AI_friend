@@ -6,9 +6,11 @@ import logging
 import shutil
 import tempfile
 from collections.abc import AsyncGenerator, Callable
+from contextlib import suppress
 from typing import Any
 
 from ..config import Config
+from .errors import ModelTimeout, ModelUnavailable
 from .model_roles import ModelRole
 from .role_trace import trace_role
 
@@ -109,9 +111,34 @@ class ClaudeCodeClient:
         return remaining
 
     async def _terminate(self, process: Any) -> None:
-        if process.returncode is None:
+        """Kill and reap the child if it is still running.
+
+        Runs from `finally`, so it also runs on cancellation (barge-in) and
+        when a stream consumer stops early. Reaping is shielded so a second
+        cancellation cannot leave a zombie behind.
+        """
+        if process is None or process.returncode is not None:
+            return
+        with suppress(ProcessLookupError):
             process.kill()
-            await process.wait()
+        with suppress(Exception):
+            await asyncio.shield(process.wait())
+
+    async def _feed_stdin(self, process: Any, data: bytes) -> None:
+        """Write the prompt and close stdin.
+
+        Runs beside the stdout reader, so a child that fills its stdout pipe
+        before reading all of stdin cannot block the write forever. A child
+        that exits early closes the pipe; that is reported by its exit code.
+        """
+        try:
+            process.stdin.write(data)
+            await process.stdin.drain()
+        except OSError:
+            pass
+        finally:
+            with suppress(OSError):
+                process.stdin.close()
 
     async def generate(
         self,
@@ -138,19 +165,22 @@ class ClaudeCodeClient:
             stdout, stderr = await asyncio.wait_for(
                 process.communicate(prompt.encode()), timeout=self._remaining(deadline)
             )
-            if process.returncode != 0:
-                logger.warning(
-                    "[Claude Code] generate failed with exit code %s: %s",
-                    process.returncode,
-                    stderr.decode(errors="replace")[-400:],
-                )
-                return "Error generating response."
-            return stdout.decode(errors="replace").strip()
-        except (TimeoutError, OSError) as exc:
-            if process is not None:
-                await self._terminate(process)
+        except TimeoutError as exc:
+            logger.warning("[Claude Code] generate timed out")
+            raise ModelTimeout("Claude Code did not answer in time") from exc
+        except OSError as exc:
             logger.warning("[Claude Code] generate failed: %s", type(exc).__name__)
-            return "Error generating response."
+            raise ModelUnavailable(f"Claude Code could not run: {exc}") from exc
+        finally:
+            await self._terminate(process)
+        if process.returncode != 0:
+            logger.warning(
+                "[Claude Code] generate failed with exit code %s: %s",
+                process.returncode,
+                stderr.decode(errors="replace")[-400:],
+            )
+            raise ModelUnavailable(f"Claude Code exited with code {process.returncode}")
+        return stdout.decode(errors="replace").strip()
 
     async def generate_stream(
         self,
@@ -163,6 +193,7 @@ class ClaudeCodeClient:
         self._log_ignored_options(options_override)
         trace_role("claude_code", role, model or self.model)
         process = None
+        writer: asyncio.Task | None = None
         deadline = self._deadline()
         try:
             process = await asyncio.wait_for(
@@ -174,9 +205,7 @@ class ClaudeCodeClient:
                 ),
                 timeout=self._remaining(deadline),
             )
-            process.stdin.write(prompt.encode())
-            await process.stdin.drain()
-            process.stdin.close()
+            writer = asyncio.create_task(self._feed_stdin(process, prompt.encode()))
 
             while True:
                 line = await asyncio.wait_for(
@@ -200,19 +229,26 @@ class ClaudeCodeClient:
                     yield delta["text"]
 
             await asyncio.wait_for(process.wait(), timeout=self._remaining(deadline))
-            if process.returncode != 0:
-                logger.warning(
-                    "[Claude Code] generate_stream failed with exit code %s",
-                    process.returncode,
-                )
-                yield "I'm having trouble thinking right now..."
-        except (TimeoutError, OSError) as exc:
-            if process is not None:
-                await self._terminate(process)
+        except TimeoutError as exc:
+            logger.warning("[Claude Code] generate_stream timed out")
+            raise ModelTimeout("Claude Code did not answer in time") from exc
+        except OSError as exc:
             logger.warning(
                 "[Claude Code] generate_stream failed: %s", type(exc).__name__
             )
-            yield "I'm having trouble thinking right now..."
+            raise ModelUnavailable(f"Claude Code could not run: {exc}") from exc
+        finally:
+            # Also runs on CancelledError and on GeneratorExit, when the
+            # consumer stops reading before the reply ends.
+            if writer is not None and not writer.done():
+                writer.cancel()
+            await self._terminate(process)
+        if process.returncode != 0:
+            logger.warning(
+                "[Claude Code] generate_stream failed with exit code %s",
+                process.returncode,
+            )
+            raise ModelUnavailable(f"Claude Code exited with code {process.returncode}")
 
     async def describe_image(
         self,
@@ -241,9 +277,9 @@ class ClaudeCodeClient:
             await asyncio.wait_for(process.wait(), timeout=self._remaining(deadline))
             return process.returncode == 0
         except (TimeoutError, OSError):
-            if process is not None:
-                await self._terminate(process)
             return False
+        finally:
+            await self._terminate(process)
 
     async def close(self) -> None:
         """No persistent subprocesses are kept; remove the neutral directory."""
