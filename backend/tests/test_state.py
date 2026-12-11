@@ -577,3 +577,59 @@ def test_unusable_persisted_burst_is_dropped(tmp_path, peak, released_at):
     service.current_state.cortisol_phasic_peak = 0.4
     service._restore_cortisol_burst(peak, released_at)
     assert service.current_state.cortisol_phasic_peak == 0.0
+
+
+class _HashRedis:
+    """Just the Redis calls persist_state and hydrate_state make."""
+
+    def __init__(self):
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.values: dict[str, str] = {}
+
+    def hset(self, name, mapping):
+        self.hashes.setdefault(name, {}).update(mapping)
+
+    def hgetall(self, name):
+        return dict(self.hashes.get(name, {}))
+
+    def get(self, name):
+        return self.values.get(name)
+
+    def eval(self, script, numkeys, key, value):
+        self.values[key] = str(max(float(self.values.get(key, 0.0)), float(value)))
+
+
+@pytest.mark.asyncio
+async def test_subconscious_persist_does_not_erase_the_brains_burst_in_redis(tmp_path):
+    # The subconscious's StateService never receives the phasic fields, so a
+    # persist from it used to write peak 0 over the brain's burst in the
+    # shared Redis hash, and the brain hydrates from Redis before SQLite.
+    from datetime import datetime, timedelta
+
+    from app import clock
+
+    redis = _HashRedis()
+    start = datetime(2030, 1, 1, 12, 0, 0)
+    with clock.use_clock(clock.ManualClock(start)):
+        brain = StateService(graph_store=None, db_path=str(tmp_path / "brain.db"))
+        brain.redis_client = redis
+        brain.current_state.release_cortisol(0.6)
+        peak = brain.current_state.cortisol_phasic_peak
+        await brain.persist_state(agent_name="my friend")
+
+        subconscious = StateService(
+            graph_store=None,
+            db_path=str(tmp_path / "subconscious.db"),
+            writer_id="subconscious_agent",
+        )
+        subconscious.redis_client = redis
+        assert subconscious.current_state.cortisol_phasic_peak == 0.0
+        await subconscious.persist_state(agent_name="my friend")
+
+    with clock.use_clock(clock.ManualClock(start + timedelta(minutes=15))):
+        restarted = StateService(graph_store=None, db_path=str(tmp_path / "brain.db"))
+        restarted.redis_client = redis
+        await restarted.hydrate_state(agent_name="my friend")
+        assert restarted.current_state.cortisol_phasic == pytest.approx(
+            peak * 0.5 ** (900 / 4500), rel=1e-6
+        )

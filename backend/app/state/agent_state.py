@@ -629,6 +629,13 @@ class StateService:
         # identifies which OS process (brain vs subconscious) last wrote this revision.
         # Empty string is a valid default for non-agent callers (tests, scripts).
         self.writer_id = writer_id
+        # #306 review: only the brain releases cortisol, so only it writes the
+        # phasic burst to the shared Redis hash. The subconscious's own
+        # StateService never receives the phasic fields (they are not in
+        # state.broadcast), and writing its zero there would erase the burst
+        # the brain hydrates from Redis first. HSET leaves omitted fields as
+        # they were.
+        self.owns_phasic_burst = writer_id != "subconscious_agent"
         # Temperament has to exist before the state it initialises.
         self.persona = persona or PersonaProfile.load()
         self.current_state = AgentState(
@@ -1472,44 +1479,44 @@ class StateService:
                             f"proactive-watermark:{agent_name}",
                             str(snapshot["last_proactive_attempt"]),
                         )
+                    redis_fields = {
+                        "mood": str(snapshot["mood"]),
+                        "energy": str(snapshot["energy"]),
+                        "dominance": str(snapshot["dominance"]),
+                        "trust_benevolence": str(snapshot["trust_benevolence"]),
+                        "trust_competence": str(snapshot["trust_competence"]),
+                        "trust_integrity": str(snapshot["trust_integrity"]),
+                        "trust": str(snapshot["trust"]),
+                        "attachment": str(snapshot["attachment"]),
+                        "fatigue": str(snapshot["fatigue"]),
+                        "last_user_interaction": str(snapshot["last_user_interaction"]),
+                        "last_proactive_attempt": str(
+                            snapshot["last_proactive_attempt"]
+                        ),
+                        "user_interaction_hours": json.dumps(
+                            snapshot["user_interaction_hours"]
+                        ),
+                        "proactive_goals": goals_json,
+                        "interaction_count": str(snapshot["interaction_count"]),
+                        "inferred_valence": str(snapshot["inferred_valence"]),
+                        "inferred_arousal": str(snapshot["inferred_arousal"]),
+                        "baseline_valence": str(snapshot["baseline_valence"]),
+                        "baseline_arousal": str(snapshot["baseline_arousal"]),
+                        "baseline_dominance": str(snapshot["baseline_dominance"]),
+                        "implied_goals": json.dumps(
+                            self.current_state.user_mental_model.implied_goals
+                        ),
+                        "known_concepts": json.dumps(
+                            self.current_state.user_mental_model.known_concepts
+                        ),
+                    }
+                    if self.owns_phasic_burst:
+                        redis_fields["cortisol_phasic_peak"] = str(cortisol_burst[0])
+                        redis_fields["cortisol_phasic_at"] = str(cortisol_burst[1])
                     await asyncio.to_thread(
                         self.redis_client.hset,
                         f"state:{agent_name}",
-                        mapping={
-                            "mood": str(snapshot["mood"]),
-                            "energy": str(snapshot["energy"]),
-                            "dominance": str(snapshot["dominance"]),
-                            "trust_benevolence": str(snapshot["trust_benevolence"]),
-                            "trust_competence": str(snapshot["trust_competence"]),
-                            "trust_integrity": str(snapshot["trust_integrity"]),
-                            "trust": str(snapshot["trust"]),
-                            "attachment": str(snapshot["attachment"]),
-                            "fatigue": str(snapshot["fatigue"]),
-                            "last_user_interaction": str(
-                                snapshot["last_user_interaction"]
-                            ),
-                            "last_proactive_attempt": str(
-                                snapshot["last_proactive_attempt"]
-                            ),
-                            "user_interaction_hours": json.dumps(
-                                snapshot["user_interaction_hours"]
-                            ),
-                            "proactive_goals": goals_json,
-                            "interaction_count": str(snapshot["interaction_count"]),
-                            "inferred_valence": str(snapshot["inferred_valence"]),
-                            "inferred_arousal": str(snapshot["inferred_arousal"]),
-                            "baseline_valence": str(snapshot["baseline_valence"]),
-                            "baseline_arousal": str(snapshot["baseline_arousal"]),
-                            "baseline_dominance": str(snapshot["baseline_dominance"]),
-                            "implied_goals": json.dumps(
-                                self.current_state.user_mental_model.implied_goals
-                            ),
-                            "known_concepts": json.dumps(
-                                self.current_state.user_mental_model.known_concepts
-                            ),
-                            "cortisol_phasic_peak": str(cortisol_burst[0]),
-                            "cortisol_phasic_at": str(cortisol_burst[1]),
-                        },
+                        mapping=redis_fields,
                     )
                 except Exception as e:
                     logger.warning(f"Failed to persist state to Redis: {e}")
