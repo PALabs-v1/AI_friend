@@ -33,6 +33,23 @@ def test_real_sql_strings_still_produce_storage_edges():
     }
 
 
+def test_sql_after_a_leading_block_comment_still_produces_edges():
+    src = (
+        "def f(conn):\n"
+        "    conn.execute('/* trace */ SELECT id FROM users')\n"
+        "    conn.execute('''\n"
+        "        /* bump recall,\n"
+        "           across lines */\n"
+        "        -- and a line comment\n"
+        "        UPDATE memories SET recall_count = 1''')\n"
+        "    note = '/* tip */ users can select a voice from settings'\n"
+    )
+    assert _storage_edges(src) == {
+        ("READS_STORAGE", "table:users"),
+        ("WRITES_STORAGE", "table:memories"),
+    }
+
+
 def test_prose_and_docstrings_mentioning_sql_words_produce_no_edges():
     src = (
         '"""Module notes: we SELECT the best rows FROM candidates and UPDATE scores."""\n'

@@ -106,13 +106,13 @@ SQL_TABLE = re.compile(
 )
 SQL_READ = re.compile(r"\bFROM\s+([A-Za-z_][\w]*)", re.IGNORECASE)
 # A string literal is only scanned for storage edges when it reads as a SQL
-# statement: it opens (after whitespace and `--` comments) with a statement
-# keyword. Prose that merely mentions "select ... from" or "update the
-# cache" (#311) does not.
+# statement: it opens (after whitespace, `--` line comments and `/* */` block
+# comments) with a statement keyword. Prose that merely mentions "select ...
+# from" or "update the cache" (#311) does not.
 SQL_STATEMENT = re.compile(
-    r"\A\s*(?:--[^\n]*\n\s*)*"
+    r"\A\s*(?:(?:--[^\n]*(?:\n|\Z)|/\*.*?\*/)\s*)*"
     r"(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|UPSERT|MERGE|CREATE|ALTER|DROP)\b",
-    re.IGNORECASE,
+    re.IGNORECASE | re.DOTALL,
 )
 HTTP_VERBS = {
     "get",
