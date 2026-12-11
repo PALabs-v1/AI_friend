@@ -14,9 +14,13 @@ from evals.lifesim.generate import build
 
 logger = logging.getLogger(__name__)
 
-# Hybrid scores are pool-relative rather than probabilities. On dev seed 1000,
-# an offline SQLite search over a supporting/noise turn pair (with controlled
-# unit embeddings) scores them 2.5/-1.0; 0.75 is the conservative midpoint.
+# Abstention is judged on `relevance` (cosine to the query clipped to [0, 1],
+# the calibrated value memory_store attaches to every search row), never on
+# the hybrid `score`. That score is pool-relative (z-scored similarity plus
+# up to +1.5 BM25 and z-scored activation, #311), so with three or more
+# candidates the best row clears any absolute cut even for an unrelated
+# query. 0.75 cosine is "clearly about this", the same bar the dev-seed
+# supporting/noise pair (relevance 1.0 / 0.0) is checked against.
 ABSTAIN_RELEVANCE_THRESHOLD = 0.75
 _SINGLE_VALUE_CATEGORIES = frozenset(
     {
@@ -47,6 +51,22 @@ def _contains_in_retrieval(retrieved: Sequence[dict[str, Any]], value: str) -> b
     )
 
 
+def _calibrated_relevance(row: dict[str, Any]) -> float:
+    """A row's query-comparable relevance in [0, 1].
+
+    Falls back to clipping raw `similarity`. A row with neither cannot be
+    judged, and raising beats silently counting it as "abstained".
+    """
+    for key in ("relevance", "similarity"):
+        value = row.get(key)
+        if value is not None:
+            return max(0.0, min(1.0, float(value)))
+    raise ValueError(
+        "abstention needs a calibrated `relevance` (or `similarity`) on every "
+        "retrieved row; the pool-relative `score` is not comparable across queries"
+    )
+
+
 def score_probe(retrieved: Sequence[dict[str, Any]], answer: Any) -> dict[str, float]:
     """Score one ProbeAnswer against the top five retrieved memory contents."""
     rows = list(retrieved[:5])
@@ -59,8 +79,7 @@ def score_probe(retrieved: Sequence[dict[str, Any]], answer: Any) -> dict[str, f
     elif answer.expected == "abstain":
         metrics["abstained"] = float(
             not any(
-                float(row.get("score", 0.0) or 0.0) > ABSTAIN_RELEVANCE_THRESHOLD
-                for row in rows
+                _calibrated_relevance(row) > ABSTAIN_RELEVANCE_THRESHOLD for row in rows
             )
         )
     elif answer.expected == "surface_conflict":

@@ -105,6 +105,15 @@ SQL_TABLE = re.compile(
     re.IGNORECASE,
 )
 SQL_READ = re.compile(r"\bFROM\s+([A-Za-z_][\w]*)", re.IGNORECASE)
+# A string literal is only scanned for storage edges when it reads as a SQL
+# statement: it opens (after whitespace and `--` comments) with a statement
+# keyword. Prose that merely mentions "select ... from" or "update the
+# cache" (#311) does not.
+SQL_STATEMENT = re.compile(
+    r"\A\s*(?:--[^\n]*\n\s*)*"
+    r"(?:SELECT|WITH|INSERT|UPDATE|DELETE|REPLACE|UPSERT|MERGE|CREATE|ALTER|DROP)\b",
+    re.IGNORECASE,
+)
 HTTP_VERBS = {
     "get",
     "post",
@@ -417,6 +426,8 @@ class _PyVisitor(ast.NodeVisitor):
                         node.lineno,
                     )
                 )
+            if not SQL_STATEMENT.match(s):
+                return
             for m in SQL_WRITE.finditer(s):
                 self.edge(
                     "WRITES_STORAGE",
@@ -438,6 +449,14 @@ class _PyVisitor(ast.NodeVisitor):
     @staticmethod
     def src_is_docstring(_node) -> bool:
         return False
+
+    def visit_Expr(self, node):
+        # A bare string statement (every docstring, and any other string
+        # expression evaluated for nothing) is never executed SQL, so it is
+        # not scanned for tables or storage edges.
+        if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            return
+        self.generic_visit(node)
 
     # --- calls
     def visit_Call(self, node):

@@ -52,10 +52,21 @@ def _component(path: str) -> str:
     return parts[0] if len(parts) > 1 else "(root)"
 
 
+# IGNORED_AREAS read as path prefixes from the repo root, except a leading
+# "/" entry, which names a directory at any depth. Plain substring matching
+# (#311) also caught "app/devtools/" via "tools/" and "contests/" via
+# "tests/", hiding production files from the audit.
+_IGNORED_PREFIXES = tuple(a for a in IGNORED_AREAS if not a.startswith("/"))
+_IGNORED_DIRS = frozenset(a.strip("/") for a in IGNORED_AREAS if a.startswith("/"))
+
+
 def _is_prod(path: str) -> bool:
-    return not any(m in path for m in IGNORED_AREAS) and not path.rsplit("/", 1)[
-        -1
-    ].startswith("test_")
+    if path.startswith(_IGNORED_PREFIXES):
+        return False
+    *dirs, name = path.split("/")
+    if _IGNORED_DIRS.intersection(dirs):
+        return False
+    return not name.startswith("test_")
 
 
 def _table(headers, rows) -> str:

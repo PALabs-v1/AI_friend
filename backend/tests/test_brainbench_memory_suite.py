@@ -22,8 +22,8 @@ def _answer(category: str, expected: str, values: list[str]) -> SimpleNamespace:
     return SimpleNamespace(category=category, expected=expected, answer=values)
 
 
-def _memory(content: str, score: float = 1.0) -> dict:
-    return {"content": content, "score": score}
+def _memory(content: str, score: float = 1.0, relevance: float = 1.0) -> dict:
+    return {"content": content, "score": score, "relevance": relevance}
 
 
 def test_single_value_hit_miss_rank_and_word_boundaries():
@@ -66,17 +66,54 @@ def test_forgettable_reports_retained_vs_forgotten():
 def test_abstain_uses_strict_relevance_threshold():
     answer = _answer("unanswerable", "abstain", [])
     assert (
-        score_probe([_memory("low noise", ABSTAIN_RELEVANCE_THRESHOLD)], answer)[
+        score_probe(
+            [_memory("low noise", relevance=ABSTAIN_RELEVANCE_THRESHOLD)], answer
+        )["abstained"]
+        == 1.0
+    )
+    assert (
+        score_probe(
+            [
+                _memory(
+                    "something surfaced", relevance=ABSTAIN_RELEVANCE_THRESHOLD + 0.01
+                )
+            ],
+            answer,
+        )["abstained"]
+        == 0.0
+    )
+
+
+def test_abstain_ignores_pool_relative_scores_in_a_distractor_pool():
+    # #311: five unrelated distractors. Hybrid scores are z-scored within
+    # the pool (plus up to +1.5 BM25 for one shared token), so the top rows
+    # land well above 0.75 although none is about the question.
+    answer = _answer("unanswerable", "abstain", [])
+    pool = [
+        _memory(f"distractor {i}", score=score, relevance=relevance)
+        for i, (score, relevance) in enumerate(
+            [(2.6, 0.31), (1.9, 0.28), (0.4, 0.22), (-0.8, 0.15), (-1.4, 0.09)]
+        )
+    ]
+    assert score_probe(pool, answer)["abstained"] == 1.0
+
+
+def test_abstain_falls_back_to_similarity_and_refuses_unjudgeable_rows():
+    answer = _answer("unanswerable", "abstain", [])
+    assert (
+        score_probe([{"content": "x", "score": 3.0, "similarity": 0.2}], answer)[
             "abstained"
         ]
         == 1.0
     )
     assert (
-        score_probe(
-            [_memory("something surfaced", ABSTAIN_RELEVANCE_THRESHOLD + 0.01)], answer
-        )["abstained"]
+        score_probe([{"content": "x", "score": 0.0, "similarity": 0.9}], answer)[
+            "abstained"
+        ]
         == 0.0
     )
+    with pytest.raises(ValueError, match="relevance"):
+        score_probe([{"content": "x", "score": 3.0}], answer)
 
 
 def test_commitment_due_reports_partial_coverage():
@@ -138,9 +175,9 @@ async def test_abstain_threshold_separates_dev_seed_hit_from_noise(
         retrieved = await store.search_memories(
             probe.text, limit=5, current_time=probe.t
         )
-        scores = {row["content"]: row["score"] for row in retrieved}
-        assert scores[supported.text] > ABSTAIN_RELEVANCE_THRESHOLD
-        assert scores[noise.text] < ABSTAIN_RELEVANCE_THRESHOLD
+        relevance = {row["content"]: row["relevance"] for row in retrieved}
+        assert relevance[supported.text] > ABSTAIN_RELEVANCE_THRESHOLD
+        assert relevance[noise.text] < ABSTAIN_RELEVANCE_THRESHOLD
     finally:
         await store.close()
 

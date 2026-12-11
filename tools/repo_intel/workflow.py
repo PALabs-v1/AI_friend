@@ -165,6 +165,20 @@ def _file_row(conn, path):
     ).fetchone()
 
 
+# SQLite caps bound parameters per statement (999 before 3.32), so a large
+# blast radius used to fail with "too many SQL variables" (#311).
+_IN_CHUNK = 900
+
+
+def _select_in(conn, sql: str, ids: list) -> list:
+    """Run `sql` (one `IN ({})` placeholder) over `ids` in bounded chunks."""
+    rows = []
+    for i in range(0, len(ids), _IN_CHUNK):
+        part = ids[i : i + _IN_CHUNK]
+        rows.extend(conn.execute(sql.format(",".join("?" * len(part))), part))
+    return rows
+
+
 def impact(conn, path: str, depth: int = 4) -> dict:
     """Who is affected if this file changes: transitive importers, tests, subjects, claims."""
     f = _file_row(conn, path)
@@ -186,9 +200,7 @@ def impact(conn, path: str, depth: int = 4) -> dict:
     ids = list(seen)
     paths = {
         r["id"]: r["path"]
-        for r in conn.execute(
-            f"SELECT id, path FROM files WHERE id IN ({','.join('?' * len(ids))})", ids
-        )
+        for r in _select_in(conn, "SELECT id, path FROM files WHERE id IN ({})", ids)
     }
     affected = sorted((seen[i], paths[i]) for i in ids if i != f["id"])
     tests = [
@@ -200,25 +212,25 @@ def impact(conn, path: str, depth: int = 4) -> dict:
     ]
     subj = [
         (r["kind"], r["dst"], r["path"])
-        for r in conn.execute(
-            f"SELECT e.kind, e.dst, f.path FROM edges e JOIN files f ON f.id=e.file_id WHERE e.file_id IN ({','.join('?' * len(ids))}) "
+        for r in _select_in(
+            conn,
+            "SELECT e.kind, e.dst, f.path FROM edges e JOIN files f ON f.id=e.file_id WHERE e.file_id IN ({}) "
             "AND e.kind IN ('PUBLISHES','SUBSCRIBES') AND e.confidence!='unresolved'",
             ids,
         )
     ]
     touched = set(paths.values())
+    # One query for every claim's evidence paths, not one per claim (#311).
+    evidence_paths: dict[int, set[str]] = {}
+    for ev in conn.execute("SELECT claim_id, path FROM claim_evidence"):
+        evidence_paths.setdefault(ev[0], set()).add(ev[1])
     claims = [
         {"id": r["id"], "status": r["status"], "text": r["text"][:110]}
         for r in conn.execute(
             "SELECT id, status, text, check_json, inputs_json FROM claims ORDER BY id"
         )
         if touched & set(json.loads(r["inputs_json"] or "{}"))
-        or any(
-            ev[0] in touched
-            for ev in conn.execute(
-                "SELECT path FROM claim_evidence WHERE claim_id=?", (r["id"],)
-            ).fetchall()
-        )
+        or touched & evidence_paths.get(r["id"], set())
     ]
     index_claims = conn.execute(
         "SELECT COUNT(*) FROM claims WHERE inputs_json LIKE '%*index*%'"
