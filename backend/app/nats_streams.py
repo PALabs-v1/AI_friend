@@ -9,6 +9,7 @@ from nats.errors import NoRespondersError
 from nats.js.errors import BadRequestError, NotFoundError, ServiceUnavailableError
 
 from .errors import AgentError
+from .nats_inbox import inbox_prefix
 
 logger = logging.getLogger("nats_streams")
 
@@ -525,7 +526,11 @@ async def setup_streams(
         raise RuntimeError(
             "NATS stream provisioning requires NATS_USER and NATS_PASSWORD"
         )
-    connect_kwargs = {"user": nats_user, "password": nats_password}
+    connect_kwargs = {
+        "user": nats_user,
+        "password": nats_password,
+        "inbox_prefix": inbox_prefix(nats_user),
+    }
 
     nc = await nats.connect(cast(str, nats_url), **connect_kwargs)
     try:

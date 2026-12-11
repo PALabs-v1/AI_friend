@@ -129,10 +129,17 @@ def _url(port: int, user: str, password: str) -> str:
     return f"nats://{user}:{password}@127.0.0.1:{port}"
 
 
+def _inbox(user: str) -> str:
+    """Every client connects with its own inbox prefix, as BaseAgent does
+    (F-020): the grants no longer cover the shared `_INBOX.>`."""
+    return f"_INBOX.{user}"
+
+
 async def _bootstrap_stream(nats_module, port: int) -> None:
     """Create the streams through the dedicated provisioning identity."""
     nc = await nats_module.connect(
-        _url(port, "nats_provisioner", "changeme_nats_provisioner")
+        _url(port, "nats_provisioner", "changeme_nats_provisioner"),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     js = nc.jetstream()
     await js.add_stream(
@@ -157,7 +164,10 @@ async def test_agent_can_publish_its_own_declared_subject(
     port = nats_accounts_server
     await _bootstrap_stream(real_nats, port)
 
-    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+    )
     try:
         js = nc.jetstream()
         ack = await js.publish("vision.description", b"ok")
@@ -175,7 +185,10 @@ async def test_agent_cannot_publish_a_subject_outside_its_grant(
     port = nats_accounts_server
     await _bootstrap_stream(real_nats, port)
 
-    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+    )
     try:
         js = nc.jetstream()
         with pytest.raises((real_nats.errors.Error, TimeoutError)):
@@ -201,6 +214,7 @@ async def test_agent_cannot_subscribe_a_subject_outside_its_grant(
 
     nc = await real_nats.connect(
         _url(port, "transport_agent", "changeme_transport_agent"),
+        inbox_prefix=_inbox("transport_agent"),
         error_cb=_on_error,
     )
     try:
@@ -232,6 +246,7 @@ async def test_agent_consumes_its_subject_through_jetstream_only(
 
     nc = await real_nats.connect(
         _url(port, "transport_agent", "changeme_transport_agent"),
+        inbox_prefix=_inbox("transport_agent"),
         error_cb=_on_error,
     )
     try:
@@ -254,7 +269,10 @@ async def test_wrong_password_is_rejected(real_nats, nats_accounts_server):
     port = nats_accounts_server
     with pytest.raises((real_nats.errors.Error, TimeoutError)):
         await asyncio.wait_for(
-            real_nats.connect(_url(port, "vision_agent", "not-the-real-password")),
+            real_nats.connect(
+                _url(port, "vision_agent", "not-the-real-password"),
+                inbox_prefix=_inbox("vision_agent"),
+            ),
             timeout=3.0,
         )
 
@@ -275,7 +293,8 @@ async def test_provisioner_can_administer_jetstream(real_nats, nats_accounts_ser
     """Only the dedicated identity can create a stream."""
     port = nats_accounts_server
     nc = await real_nats.connect(
-        _url(port, "nats_provisioner", "changeme_nats_provisioner")
+        _url(port, "nats_provisioner", "changeme_nats_provisioner"),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         await nc.jetstream().add_stream(
@@ -291,7 +310,10 @@ async def test_runtime_agent_cannot_administer_jetstream(
 ):
     """Runtime credentials cannot create streams."""
     port = nats_accounts_server
-    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+    )
     try:
         with pytest.raises((real_nats.errors.Error, TimeoutError)):
             await asyncio.wait_for(
@@ -312,7 +334,8 @@ async def test_runtime_agent_cannot_retrieve_an_unauthorized_stream_consumer(
     port = nats_accounts_server
     await _bootstrap_stream(real_nats, port)
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", "changeme_nats_provisioner")
+        _url(port, "nats_provisioner", "changeme_nats_provisioner"),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         await provisioner.jetstream().add_consumer(
@@ -323,7 +346,10 @@ async def test_runtime_agent_cannot_retrieve_an_unauthorized_stream_consumer(
     finally:
         await provisioner.close()
 
-    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+    )
     try:
         with pytest.raises((real_nats.errors.Error, TimeoutError)):
             await asyncio.wait_for(
@@ -381,7 +407,10 @@ async def test_a_denied_publish_costs_the_whole_ack_timeout(
     BaseAgent.publish uses 10 s; this uses 1 s to keep the test short."""
     port = nats_accounts_server
     await _bootstrap_stream(real_nats, port)
-    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+    )
     try:
         started = time.monotonic()
         with pytest.raises((real_nats.errors.Error, TimeoutError)):
@@ -409,7 +438,9 @@ async def test_every_agent_can_publish_and_consume_what_its_code_uses(
 
     denied = []
     for user in sorted(uses.publishes):
-        nc = await real_nats.connect(_url(port, user, _password(user)))
+        nc = await real_nats.connect(
+            _url(port, user, _password(user)), inbox_prefix=_inbox(user)
+        )
         try:
             js = nc.jetstream()
             for subject in sorted(uses.publishes[user]):
@@ -428,7 +459,9 @@ async def test_every_agent_can_publish_and_consume_what_its_code_uses(
     for user in sorted(uses.subscribes):
         if user in audit.RUST_ENTRIES:
             continue  # core-NATS subscribers; covered by the static audit
-        nc = await real_nats.connect(_url(port, user, _password(user)))
+        nc = await real_nats.connect(
+            _url(port, user, _password(user)), inbox_prefix=_inbox(user)
+        )
         try:
             js = nc.jetstream()
             for index, (subject, use) in enumerate(
@@ -470,7 +503,8 @@ async def _old_layout(real_nats, streams, port: int) -> None:
         if not subject.startswith("state.")
     ] + ["state.>"]
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", _password("nats_provisioner"))
+        _url(port, "nats_provisioner", _password("nats_provisioner")),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         jsm = provisioner.jsm()
@@ -488,7 +522,10 @@ async def _old_layout(real_nats, streams, port: int) -> None:
         )
     finally:
         await provisioner.close()
-    brain = await real_nats.connect(_url(port, "brain_agent", _password("brain_agent")))
+    brain = await real_nats.connect(
+        _url(port, "brain_agent", _password("brain_agent")),
+        inbox_prefix=_inbox("brain_agent"),
+    )
     try:
         js = brain.jetstream()
         await js.publish("state.broadcast", b'{"revision": 0}')
@@ -500,7 +537,8 @@ async def _old_layout(real_nats, streams, port: int) -> None:
 
 async def _assert_migrated(real_nats, port: int) -> None:
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", _password("nats_provisioner"))
+        _url(port, "nats_provisioner", _password("nats_provisioner")),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         jsm = provisioner.jsm()
@@ -524,7 +562,8 @@ async def _assert_migrated(real_nats, port: int) -> None:
 
 async def _stream_messages(real_nats, port: int, stream: str) -> int:
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", _password("nats_provisioner"))
+        _url(port, "nats_provisioner", _password("nats_provisioner")),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         return (await provisioner.jsm().stream_info(stream)).state.messages
@@ -549,9 +588,13 @@ async def test_state_broadcast_moves_to_a_latest_only_stream(
     await _assert_migrated(real_nats, port)
 
     subconscious = await real_nats.connect(
-        _url(port, "subconscious_agent", _password("subconscious_agent"))
+        _url(port, "subconscious_agent", _password("subconscious_agent")),
+        inbox_prefix=_inbox("subconscious_agent"),
     )
-    brain = await real_nats.connect(_url(port, "brain_agent", _password("brain_agent")))
+    brain = await real_nats.connect(
+        _url(port, "brain_agent", _password("brain_agent")),
+        inbox_prefix=_inbox("brain_agent"),
+    )
     try:
         received = []
         sub = await subconscious.jetstream().subscribe(
@@ -610,7 +653,8 @@ async def test_a_resumed_consumer_gets_the_latest_full_snapshot(
 
     async def subscribe_as_subconscious(received):
         nc = await real_nats.connect(
-            _url(port, "subconscious_agent", _password("subconscious_agent"))
+            _url(port, "subconscious_agent", _password("subconscious_agent")),
+            inbox_prefix=_inbox("subconscious_agent"),
         )
         # The push durable BaseAgent.subscribe creates; cb means auto-ack.
         await nc.jetstream().subscribe(
@@ -625,7 +669,10 @@ async def test_a_resumed_consumer_gets_the_latest_full_snapshot(
         while len(received) < count and time.monotonic() < deadline:
             await asyncio.sleep(0.05)
 
-    brain = await real_nats.connect(_url(port, "brain_agent", _password("brain_agent")))
+    brain = await real_nats.connect(
+        _url(port, "brain_agent", _password("brain_agent")),
+        inbox_prefix=_inbox("brain_agent"),
+    )
     try:
         before = []
         subconscious = await subscribe_as_subconscious(before)
@@ -685,7 +732,10 @@ async def test_a_subconscious_started_after_migration_gets_the_retained_snapshot
     await _old_layout(real_nats, streams, port)
     await _provision_with_setup_streams(streams, port, monkeypatch)
 
-    brain = await real_nats.connect(_url(port, "brain_agent", _password("brain_agent")))
+    brain = await real_nats.connect(
+        _url(port, "brain_agent", _password("brain_agent")),
+        inbox_prefix=_inbox("brain_agent"),
+    )
     try:
         await brain.jetstream().publish("state.broadcast", b'{"revision": 7}')
     finally:
@@ -693,7 +743,8 @@ async def test_a_subconscious_started_after_migration_gets_the_retained_snapshot
 
     policy = real_nats.js.api.DeliverPolicy(_subconscious_state_broadcast_policy())
     subconscious = await real_nats.connect(
-        _url(port, "subconscious_agent", _password("subconscious_agent"))
+        _url(port, "subconscious_agent", _password("subconscious_agent")),
+        inbox_prefix=_inbox("subconscious_agent"),
     )
     try:
         received = []
@@ -723,7 +774,10 @@ async def test_a_broadcast_published_during_migration_is_not_left_behind(
     port = nats_accounts_server
     await _old_layout(real_nats, streams, port)
 
-    brain = await real_nats.connect(_url(port, "brain_agent", _password("brain_agent")))
+    brain = await real_nats.connect(
+        _url(port, "brain_agent", _password("brain_agent")),
+        inbox_prefix=_inbox("brain_agent"),
+    )
     manager = real_nats.js.manager.JetStreamManager
     update_stream = manager.update_stream
     published_in_window = []
@@ -767,7 +821,8 @@ async def test_a_consumer_keeps_its_filters_that_stay_in_the_stream(
     await _old_layout(real_nats, streams, port)
 
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", _password("nats_provisioner"))
+        _url(port, "nats_provisioner", _password("nats_provisioner")),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         jsm = provisioner.jsm()
@@ -782,7 +837,8 @@ async def test_a_consumer_keeps_its_filters_that_stay_in_the_stream(
         )
 
         brain = await real_nats.connect(
-            _url(port, "brain_agent", _password("brain_agent"))
+            _url(port, "brain_agent", _password("brain_agent")),
+            inbox_prefix=_inbox("brain_agent"),
         )
         try:
             await brain.jetstream().publish("chat.output", b'{"text": "hello"}')
@@ -819,7 +875,8 @@ async def test_a_broad_filter_consumer_is_left_alone_when_it_still_overlaps(
     await _old_layout(real_nats, streams, port)
 
     provisioner = await real_nats.connect(
-        _url(port, "nats_provisioner", _password("nats_provisioner"))
+        _url(port, "nats_provisioner", _password("nats_provisioner")),
+        inbox_prefix=_inbox("nats_provisioner"),
     )
     try:
         jsm = provisioner.jsm()
@@ -834,7 +891,8 @@ async def test_a_broad_filter_consumer_is_left_alone_when_it_still_overlaps(
         )
 
         brain = await real_nats.connect(
-            _url(port, "brain_agent", _password("brain_agent"))
+            _url(port, "brain_agent", _password("brain_agent")),
+            inbox_prefix=_inbox("brain_agent"),
         )
         try:
             await brain.jetstream().publish("state.update", b'{"seen": "before"}')
@@ -853,7 +911,8 @@ async def test_a_broad_filter_consumer_is_left_alone_when_it_still_overlaps(
         assert after.delivered.stream_seq == before
 
         brain = await real_nats.connect(
-            _url(port, "brain_agent", _password("brain_agent"))
+            _url(port, "brain_agent", _password("brain_agent")),
+            inbox_prefix=_inbox("brain_agent"),
         )
         try:
             await brain.jetstream().publish("state.update", b'{"seen": "after"}')
@@ -863,3 +922,55 @@ async def test_a_broad_filter_consumer_is_left_alone_when_it_still_overlaps(
         assert msg.data == b'{"seen": "after"}'
     finally:
         await provisioner.close()
+
+
+@pytest.mark.asyncio
+async def test_agent_cannot_read_another_identitys_inbox(
+    real_nats, nats_accounts_server
+):
+    """F-020 / ANI-13: with a shared `_INBOX.>` grant, vision_agent could
+    subscribe to the brain's push-consumer deliveries and request replies.
+    Each identity now owns `_INBOX.<user>.>` only."""
+    port = nats_accounts_server
+    await _bootstrap_stream(real_nats, port)
+
+    violations = []
+
+    async def _on_error(exc):
+        violations.append(str(exc))
+
+    nc = await real_nats.connect(
+        _url(port, "vision_agent", "changeme_vision_agent"),
+        inbox_prefix=_inbox("vision_agent"),
+        error_cb=_on_error,
+    )
+    try:
+        await nc.subscribe("_INBOX.brain_agent.>")
+        await nc.subscribe("_INBOX.>")
+        await asyncio.sleep(0.3)
+        # nats.py lowercases the subject in the error text.
+        lowered = [v.lower() for v in violations]
+        assert any('"_inbox.brain_agent.>"' in v for v in lowered), violations
+        assert any('"_inbox.>"' in v for v in lowered), violations
+    finally:
+        await nc.close()
+
+
+@pytest.mark.asyncio
+async def test_agent_without_its_inbox_prefix_gets_no_replies(
+    real_nats, nats_accounts_server
+):
+    """A client still on the library's default `_INBOX.<random>` prefix is
+    outside every grant, so its JetStream acks never arrive. That is why
+    BaseAgent and the Rust agents must connect with the prefix."""
+    port = nats_accounts_server
+    await _bootstrap_stream(real_nats, port)
+
+    nc = await real_nats.connect(_url(port, "vision_agent", "changeme_vision_agent"))
+    try:
+        with pytest.raises((real_nats.errors.Error, TimeoutError)):
+            await asyncio.wait_for(
+                nc.jetstream().publish("vision.description", b"ok"), timeout=3.0
+            )
+    finally:
+        await nc.close()
