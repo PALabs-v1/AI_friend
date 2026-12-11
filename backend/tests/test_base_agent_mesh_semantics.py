@@ -24,10 +24,16 @@ class _FakeMsg:
     """Stands in for a JetStream message with configurable delivery count
     and headers, and records which disposition method was called."""
 
-    def __init__(self, subject: str, data: bytes, num_delivered: int = 1):
+    def __init__(
+        self,
+        subject: str,
+        data: bytes,
+        num_delivered: int = 1,
+        headers: dict[str, str] | None = None,
+    ):
         self.subject = subject
         self.data = data
-        self.headers = None
+        self.headers = headers
         self.metadata = _FakeMeta(num_delivered)
         self.disposition: str | None = None
 
@@ -258,3 +264,155 @@ def test_spawn_background_helper_is_reusable_outside_baseagent():
         assert t not in tasks
 
     asyncio.run(_run())
+
+
+# ---------------------------------------------------------------------------
+# #221: binary mesh handlers run once per delivery
+# ---------------------------------------------------------------------------
+
+
+class _RecordingCallback:
+    """Records each invocation; can raise once it has been entered."""
+
+    def __init__(self, raise_exc: Exception | None = None):
+        self.calls: list[tuple[object, object]] = []
+        self.raise_exc = raise_exc
+
+    async def __call__(self, data, metadata=None):
+        self.calls.append((data, metadata))
+        if self.raise_exc is not None:
+            raise self.raise_exc
+
+
+@pytest.mark.asyncio
+async def test_binary_with_valid_header_calls_once_with_metadata_and_acks():
+    agent = _make_agent()
+    callback = _RecordingCallback()
+    handler = await _get_handler(agent, "audio.stream", callback)
+
+    msg = _FakeMsg(
+        "audio.stream",
+        b"\x00\x01pcm",
+        headers={"X-Latency-Meta": '{"start_time": 1.0}'},
+    )
+    await handler(msg)
+
+    assert callback.calls == [(b"\x00\x01pcm", {"start_time": 1.0})]
+    assert msg.disposition == "ack"
+
+
+@pytest.mark.asyncio
+async def test_binary_handler_failure_is_not_retried_without_metadata():
+    """Before #221 a handler that raised after entry was called again with
+    the same bytes and no metadata; if that second call passed, the delivery
+    was ACKed and the first failure was hidden."""
+
+    class _FailsOnlyWithMetadata:
+        def __init__(self):
+            self.calls = 0
+
+        async def __call__(self, data, metadata=None):
+            self.calls += 1
+            if metadata is not None:
+                raise RuntimeError("failed after starting work")
+
+    agent = _make_agent()
+    callback = _FailsOnlyWithMetadata()
+    handler = await _get_handler(agent, "audio.stream", callback)
+
+    msg = _FakeMsg(
+        "audio.stream",
+        b"pcm",
+        num_delivered=1,
+        headers={"X-Latency-Meta": '{"start_time": 1.0}'},
+    )
+    await handler(msg)
+
+    assert callback.calls == 1
+    assert msg.disposition == "nak"
+
+
+@pytest.mark.asyncio
+async def test_binary_handler_failure_at_bound_terms_after_one_call(monkeypatch):
+    monkeypatch.setenv("MESH_MEDIA_MAX_DELIVER", "2")
+    agent = _make_agent()
+    callback = _RecordingCallback(raise_exc=ValueError("poison frame"))
+    handler = await _get_handler(agent, "audio.stream", callback)
+
+    msg = _FakeMsg(
+        "audio.stream",
+        b"pcm",
+        num_delivered=2,
+        headers={"X-Latency-Meta": '{"start_time": 1.0}'},
+    )
+    await handler(msg)
+
+    assert len(callback.calls) == 1
+    assert msg.disposition == "term"
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["{not json", "[1, 2]", '"text"', "null", "42"],
+    ids=["malformed", "array", "string", "null", "number"],
+)
+@pytest.mark.asyncio
+async def test_malformed_or_non_object_header_uses_one_raw_call(header):
+    agent = _make_agent()
+    callback = _RecordingCallback()
+    handler = await _get_handler(agent, "audio.stream", callback)
+
+    msg = _FakeMsg("audio.stream", b"pcm", headers={"X-Latency-Meta": header})
+    await handler(msg)
+
+    assert callback.calls == [(b"pcm", None)]
+    assert msg.disposition == "ack"
+
+
+@pytest.mark.asyncio
+async def test_headerless_json_uses_one_decoded_call():
+    agent = _make_agent()
+    callback = _RecordingCallback()
+    handler = await _get_handler(agent, "memory.update", callback)
+
+    msg = _FakeMsg("memory.update", b'{"x": 1}')
+    await handler(msg)
+
+    assert callback.calls == [({"x": 1}, None)]
+    assert msg.disposition == "ack"
+
+
+@pytest.mark.asyncio
+async def test_callback_without_metadata_param_gets_raw_bytes_once():
+    """The calling convention comes from the signature, so a handler that
+    takes only `data` is called once with the bytes; a TypeError raised
+    inside a handler is never used to guess its signature."""
+
+    calls: list[object] = []
+
+    async def data_only(data):
+        calls.append(data)
+
+    agent = _make_agent()
+    handler = await _get_handler(agent, "audio.stream", data_only)
+    msg = _FakeMsg(
+        "audio.stream", b"pcm", headers={"X-Latency-Meta": '{"start_time": 1.0}'}
+    )
+    await handler(msg)
+    assert calls == [b"pcm"]
+    assert msg.disposition == "ack"
+
+    type_error_calls: list[object] = []
+
+    async def raises_type_error(data, metadata=None):
+        type_error_calls.append(metadata)
+        raise TypeError("bug inside the handler")
+
+    agent2 = _make_agent("mesh_semantics_agent_2")
+    handler2 = await _get_handler(agent2, "audio.stream", raises_type_error)
+    msg2 = _FakeMsg(
+        "audio.stream", b"pcm", headers={"X-Latency-Meta": '{"start_time": 1.0}'}
+    )
+    await handler2(msg2)
+    assert type_error_calls == [{"start_time": 1.0}]
+    assert msg2.disposition == "nak"
