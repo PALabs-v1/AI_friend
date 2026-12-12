@@ -1,13 +1,15 @@
+import asyncio
 import json
 import logging
 import os
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import nats
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from livekit import api
 from starlette.requests import HTTPConnection
 
@@ -56,8 +58,23 @@ class AIBackend:
             # In a production identity system, we might halt boot here.
 
         # 2. Network Mesh Discovery
+        await self.connect_mesh()
+
+        logger.info("Signaling server ready.")
+
+    async def connect_mesh(self) -> bool:
+        """Open the signaling NATS connection; return whether it is up.
+
+        Never raises: a failed attempt leaves ``nc`` unset so the readiness
+        loop in ``lifespan`` can try again instead of the process staying
+        unready until someone restarts it.
+        """
+        if self.mesh_connected():
+            return True
+        if not self.mesh_needs_connection():
+            # Still reconnecting on its own; a second client would leak.
+            return False
         try:
-            # Check NATS connection
             connect_kwargs = {}
             nats_user = os.getenv("NATS_USER")
             nats_password = os.getenv("NATS_PASSWORD")
@@ -67,10 +84,23 @@ class AIBackend:
             logger.info(f"Connected to NATS at {Config.NATS_URL}")
             self.is_ready = True
         except Exception as e:
-            logger.error(f"Failed to connect to NATS during init: {e}")
+            logger.error(f"Failed to connect to NATS: {e}")
             # We don't crash here, but is_ready will stay False
+        return self.is_ready
 
-        logger.info("Signaling server ready.")
+    def mesh_connected(self) -> bool:
+        """Live broker state, not the boot-time flag: a lost broker reads False."""
+        return bool(getattr(self.nc, "is_connected", False))
+
+    def mesh_needs_connection(self) -> bool:
+        """No client, or one nats-py has closed for good.
+
+        nats.connect gives up after its default 60 reconnect attempts and
+        closes the client, so a broker that stays down longer leaves ``nc``
+        set but closed. That client never comes back by itself; a client
+        that is merely reconnecting does, and must not be replaced.
+        """
+        return self.nc is None or bool(getattr(self.nc, "is_closed", False))
 
     async def get_livekit_token(self, participant_name: str):
         """Generate a token for a user to join the mesh room."""
@@ -174,22 +204,47 @@ async def require_token_rate_limit(request: Request):
         raise HTTPException(status_code=429, detail="Too many token requests")
 
 
+# How often an unready process tries the mesh again. Bounded and finite per
+# attempt (nats.connect has its own connect timeout), so a broker that comes up
+# after the backend turns /ready green without a restart.
+READINESS_RETRY_SECONDS = 5.0
+
+
+async def attach_to_mesh() -> None:
+    """One attempt to bring every required dependency up. Never raises."""
+    if backend.mesh_needs_connection():
+        await backend.connect_mesh()
+    if not chat_bridge._started:
+        try:
+            await chat_bridge.start()
+        except Exception:
+            # Same tolerance as backend.initialize(): a NATS hiccup at boot
+            # degrades live chat, it does not stop the process from serving
+            # every other route.
+            logger.exception(
+                "chat bridge: failed to attach to the mesh; /api/chat/ws will "
+                "be unavailable until NATS is reachable"
+            )
+
+
+async def _keep_attaching(interval: float = READINESS_RETRY_SECONDS) -> None:
+    while True:
+        await asyncio.sleep(interval)
+        if backend.mesh_needs_connection() or not chat_bridge._started:
+            await attach_to_mesh()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
     await backend.initialize()
-    try:
-        await chat_bridge.start()
-    except Exception:
-        # Same tolerance as backend.initialize(): a NATS hiccup at boot
-        # degrades live chat, it does not stop the process from serving
-        # every other route.
-        logger.exception(
-            "chat bridge: failed to attach to the mesh; /api/chat/ws will "
-            "be unavailable until NATS is reachable"
-        )
+    await attach_to_mesh()
+    retry_task = asyncio.create_task(_keep_attaching())
     yield
     # Shutdown
+    retry_task.cancel()
+    with suppress(asyncio.CancelledError):
+        await retry_task
     await chat_bridge.stop()
     await backend.cleanup()
 
@@ -358,12 +413,50 @@ def _read_sqlite_fallback_sentinel() -> dict | None:
 
 @app.get("/health")
 async def health():
+    """Liveness: the process answers. Always 200; flags are diagnostics only.
+
+    Compose waits on /ready, not here, because this stays green while the
+    chat path is down (see readiness_report).
+    """
     payload = {"status": "healthy", "nats": backend.is_ready}
     sqlite_fallback = _read_sqlite_fallback_sentinel()
     if sqlite_fallback:
         payload["degraded"] = True
         payload["degraded_reason"] = sqlite_fallback.get("reason")
     return payload
+
+
+def readiness_report() -> dict:
+    """What the text chat path needs, read from in-memory state only.
+
+    No network call is made here, so the probe answers in bounded time even
+    while the broker is unreachable. ``required`` decides the HTTP status;
+    ``degraded`` is reported but never blocks. Optional voice and vision
+    agents are separate containers with their own healthchecks and are not
+    checked, so a text-only profile is ready without them.
+    """
+    required = {
+        # The signaling connection (vision switch, control broadcasts).
+        "mesh": backend.mesh_connected(),
+        # Subscribed to chat output *and* connected: a connection alone is
+        # not enough for /api/chat/ws to work.
+        "chat_bridge": chat_bridge.is_usable(),
+    }
+    report = {
+        "ready": all(required.values()),
+        "required": required,
+        "not_ready": [name for name, ok in required.items() if not ok],
+    }
+    sqlite_fallback = _read_sqlite_fallback_sentinel()
+    if sqlite_fallback:
+        report["degraded"] = {"sqlite_fallback": sqlite_fallback.get("reason")}
+    return report
+
+
+@app.get("/ready")
+async def ready():
+    report = readiness_report()
+    return JSONResponse(report, status_code=200 if report["ready"] else 503)
 
 
 if __name__ == "__main__":
