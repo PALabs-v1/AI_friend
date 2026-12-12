@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@livekit/components-react": "^2.9.19",
-    "@prisma/client": "^7.7.0",
     "framer-motion": "^12.38.0",
     "livekit-client": "^2.18.3",
     "next": "^16.2.4",
@@ -24,13 +23,10 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3",
     "@eslint/js": "^9",
-    "@prisma/config": "^7.7.0",
     "@tailwindcss/postcss": "^4",
     "babel-plugin-react-compiler": "1.0.0",
-    "dotenv": "^17.2.3",
     "eslint": "^9",
     "eslint-config-next": "16.2.4",
-    "prisma": "^7.7.0",
     "tailwindcss": "^4"
   }
 }

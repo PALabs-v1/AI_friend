@@ -16,7 +16,6 @@ on:
       - 'backend/app/personality.json'
       - 'backend/app/history.json'
       - 'config/persona.toml'
-      - 'frontend/prisma/seed.js'
 
 jobs:
   persona-guard:

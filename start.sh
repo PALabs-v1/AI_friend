@@ -146,15 +146,11 @@ if [ "$POSTGRES_READY" != true ]; then
     exit 1
 fi
 
-# 7. Hydrate the Prisma schema (README Step 2) -- DIRECT_URL is exported
-# here, before cd'ing into frontend/, because dotenv (loaded by
-# prisma.config.ts) does not expand ${POSTGRES_PASSWORD}-style references
-# and frontend/ has no .env of its own; an already-exported var takes
-# precedence over dotenv's own (non-existent) load.
-if [ -d frontend ]; then
-    export DIRECT_URL="postgresql://ai_friend:${POSTGRES_PASSWORD}@127.0.0.1:5433/ai_friend_db"
-    ( cd frontend && npx prisma generate && npx prisma db push )
-fi
+# 7. (Removed, #304.) This step used to `npx prisma db push` a 3-table
+# schema from frontend/. Nothing in the frontend uses Prisma, and the
+# backend creates every table it needs itself on boot
+# (app/runtime_bootstrap.py runs db/schema.sql plus sessions, messages
+# and agent_configs, with columns Prisma's schema lacked).
 
 # 8. Bring up the right compose layering for the chosen mode.
 COMPOSE_FILES=(-f docker-compose.infra.yml -f docker-compose.prod.yml)

@@ -1,7 +1,7 @@
 name: 🛡️ Mesh & Schema Integrity
 
-# Validates that the Docker orchestration files parse correctly,
-# the Prisma schema is valid, and identity seed files exist.
+# Validates that the Docker orchestration files parse correctly
+# and the Compose policy checks pass.
 # Catches broken compose configs and schema drift BEFORE merge.
 
 on:
@@ -11,7 +11,6 @@ on:
     paths:
       - 'docker-compose*.yml'
       - 'backend/Dockerfile*'
-      - 'frontend/prisma/**'
       - '.env.example'
       - 'backend/app/cognitive/identity.py'
       - 'backend/app/**'
@@ -22,7 +21,6 @@ on:
     paths:
       - 'docker-compose*.yml'
       - 'backend/Dockerfile*'
-      - 'frontend/prisma/**'
       - '.env.example'
       - 'backend/app/cognitive/identity.py'
       - 'backend/app/**'
@@ -97,37 +95,6 @@ jobs:
 
       - name: Check host networking and loopback port policy
         run: python backend/scripts/check_mesh_integrity.py
-
-  prisma-validation:
-    name: Prisma Schema & Identity Seed
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install Prisma CLI
-        run: |
-          cd frontend
-          npm ci
-
-      - name: Validate Prisma Schema
-        run: |
-          cd frontend
-          npx prisma validate
-          echo "✅ Prisma schema is valid"
-
-      - name: Check Identity Seed Exists
-        run: |
-          if [ ! -f frontend/prisma/seed.js ]; then
-            echo "❌ Identity seed file missing: frontend/prisma/seed.js"
-            exit 1
-          fi
-          echo "✅ Identity seed file found"
 
   env-completeness:
     name: Environment Variable Coverage

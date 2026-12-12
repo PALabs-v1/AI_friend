@@ -109,8 +109,9 @@ cp .env.example .env   # fill in the secrets it asks for
 to half-start: creates the shared Docker network, confirms Ollama is reachable
 and pulls the required models, ships a bundled default voice so the agent can
 speak before you've recorded your own, brings up Postgres/Neo4j/Redis/NATS/
-LiveKit, waits for Postgres to actually be healthy before pushing the Prisma
-schema, then starts the right container set for your chosen mode:
+LiveKit, waits for Postgres to actually be healthy, then starts the right
+container set for your chosen mode (the backend creates its own tables on
+first boot):
 
 ```bash
 ./start.sh light             # cognitive-only: no real-time voice/STT
