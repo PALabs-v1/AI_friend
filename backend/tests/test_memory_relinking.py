@@ -53,10 +53,10 @@ def _fetch_metadata(store, content: str) -> dict:
             )
             return rows[0]["metadata"]
 
-    import orjson
+    import json
 
     raw = asyncio.run(_fetch())
-    return orjson.loads(raw) if isinstance(raw, str) else (raw or {})
+    return json.loads(raw) if isinstance(raw, str) else (raw or {})
 
 
 def test_relink_picks_up_an_entity_created_after_the_memory_was_written(temp_store):
@@ -72,9 +72,7 @@ def test_relink_picks_up_an_entity_created_after_the_memory_was_written(temp_sto
 
     known_entities.append("Priya")
 
-    candidates = asyncio.run(
-        store.get_recent_high_importance_memories_for_relinking()
-    )
+    candidates = asyncio.run(store.get_recent_high_importance_memories_for_relinking())
     relinked = asyncio.run(store.relink_memory_entities(candidates))
 
     assert relinked == 1
@@ -94,9 +92,7 @@ def test_relink_does_not_rewrite_a_row_already_fully_linked(temp_store):
 
     assert _fetch_metadata(store, content)["entities"] == ["Priya"]
 
-    candidates = asyncio.run(
-        store.get_recent_high_importance_memories_for_relinking()
-    )
+    candidates = asyncio.run(store.get_recent_high_importance_memories_for_relinking())
     relinked = asyncio.run(store.relink_memory_entities(candidates))
 
     assert relinked == 0
@@ -120,9 +116,7 @@ def test_relink_unions_with_existing_entities_rather_than_replacing_them(temp_st
     known_entities.clear()
     known_entities.append("NewEntity")
 
-    candidates = asyncio.run(
-        store.get_recent_high_importance_memories_for_relinking()
-    )
+    candidates = asyncio.run(store.get_recent_high_importance_memories_for_relinking())
     relinked = asyncio.run(store.relink_memory_entities(candidates))
 
     assert relinked == 1
@@ -136,15 +130,16 @@ def test_relink_preserves_unrelated_metadata_fields(temp_store):
     content = "Priya came over for coffee."
 
     with patch.object(store, "get_embedding", return_value=[0.1] * 768):
-        assert asyncio.run(
-            store.add_memory(content=content, metadata={"custom_flag": "keep_me"})
-        ) is True
+        assert (
+            asyncio.run(
+                store.add_memory(content=content, metadata={"custom_flag": "keep_me"})
+            )
+            is True
+        )
 
     known_entities.append("Priya")
 
-    candidates = asyncio.run(
-        store.get_recent_high_importance_memories_for_relinking()
-    )
+    candidates = asyncio.run(store.get_recent_high_importance_memories_for_relinking())
     asyncio.run(store.relink_memory_entities(candidates))
 
     updated = _fetch_metadata(store, content)

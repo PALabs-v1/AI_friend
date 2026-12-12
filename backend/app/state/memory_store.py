@@ -26,10 +26,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-import orjson
 
 from .. import clock
 from ..config import Config
+from ..utils import json_codec
 from ..utils.background_tasks import spawn_background
 from .memory_ranking import hybrid_rank
 
@@ -136,7 +136,7 @@ def _validate_memory_write(
         raise TypeError("memory metadata must be an object")
     metadata = dict(metadata)
     _validate_metadata_tree(metadata)
-    if len(orjson.dumps(metadata)) > _MAX_METADATA_SERIALIZED_CHARS:
+    if len(json_codec.dumps(metadata)) > _MAX_METADATA_SERIALIZED_CHARS:
         raise ValueError("memory metadata is too large")
     return metadata
 
@@ -164,13 +164,13 @@ def _decode_memory_metadata(value: Any) -> dict[str, Any]:
         if len(value) > _MAX_METADATA_SERIALIZED_CHARS:
             raise ValueError("stored memory metadata is too large")
         try:
-            value = orjson.loads(value)
-        except (orjson.JSONDecodeError, TypeError) as error:
+            value = json_codec.loads(value)
+        except (json_codec.JSONDecodeError, TypeError) as error:
             raise ValueError("stored memory metadata is not valid JSON") from error
     if not isinstance(value, dict):
         raise TypeError("stored memory metadata must be an object")
     _validate_metadata_tree(value)
-    if len(orjson.dumps(value)) > _MAX_METADATA_SERIALIZED_CHARS:
+    if len(json_codec.dumps(value)) > _MAX_METADATA_SERIALIZED_CHARS:
         raise ValueError("stored memory metadata is too large")
     return value
 
@@ -1543,7 +1543,7 @@ class MemoryStore:
             "entities": present_entities,
         }
         if metadata:
-            metadata_qdrant["custom_metadata"] = orjson.dumps(metadata).decode()
+            metadata_qdrant["custom_metadata"] = json_codec.dumps(metadata).decode()
 
         # P3-13a: the three other add_vector_memory call sites in this file
         # all wrap the Qdrant client's synchronous network I/O in
@@ -1815,7 +1815,7 @@ class MemoryStore:
                     valid_from=valid_from,
                     valid_until=valid_until,
                     contradicts_id=contradicts_id,
-                    metadata_json=orjson.dumps(metadata or {}).decode(),
+                    metadata_json=json_codec.dumps(metadata or {}).decode(),
                     lifespan_stage=lifespan_stage,
                     crisis=crisis,
                     virtue=virtue,
@@ -3394,9 +3394,9 @@ class MemoryStore:
             "relations": row.get("relations") or "",
             "relation_circles": row.get("relation_circles") or "",
             "modality": row.get("modality") or "",
-            # Serialized, matching add_memory's writer and the orjson.loads()
+            # Serialized, matching add_memory's writer and the json_codec.loads()
             # in the Qdrant read path.
-            "custom_metadata": orjson.dumps(raw_meta or {}).decode(),
+            "custom_metadata": json_codec.dumps(raw_meta or {}).decode(),
         }
 
     async def _promote_one_archived_row(
@@ -4871,7 +4871,7 @@ class MemoryStore:
         operator that would work on Postgres but not SQLite.
         """
         try:
-            metadata_json = orjson.dumps(metadata).decode()
+            metadata_json = json_codec.dumps(metadata).decode()
             async with self.pool.acquire() as conn:
                 if self.is_sqlite:
                     await conn.execute(
