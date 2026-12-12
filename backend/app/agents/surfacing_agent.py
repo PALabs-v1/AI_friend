@@ -15,8 +15,7 @@ import time
 from datetime import UTC
 from typing import Any
 
-import cognitive_rust
-
+from ..cognitive.native_fallbacks import generate_apra_trajectory
 from ..contracts import (
     AgentVoiceModulation,
     MemoryScope,
@@ -144,8 +143,9 @@ class SurfacingAgent(BaseAgent):
             dopamine = data.get("dopamine", 0.0)
             adrenaline = data.get("adrenaline", 0.0)
 
-            # Generate continuous trajectory using Rust PyO3
-            trajectory_tuples = cognitive_rust.generate_apra_trajectory(
+            # Rust PyO3 when the extension is built, the parity-tested
+            # Python port otherwise (#315).
+            trajectory_tuples = generate_apra_trajectory(
                 valence, arousal, dominance, fatigue, cortisol, dopamine, adrenaline
             )
 

@@ -2348,10 +2348,10 @@ class MemoryStore:
         for row in rows:
             self._check_row_embedding(row)
 
-        # Manual cosine similarity and ACT-R scoring (delegated to Rust PyO3).
-        # Imported lazily: the compiled extension is optional in some envs and
-        # a module-level import would break importing MemoryStore entirely.
-        import cognitive_rust
+        # Manual cosine similarity and ACT-R scoring: the Rust PyO3 kernel when
+        # the compiled extension is installed, its parity-tested Python port
+        # otherwise (#315). Imported lazily to keep MemoryStore's import light.
+        from ..cognitive.native_fallbacks import score_memories_actr_sqlite
 
         now = current_time if current_time is not None else clock.now(UTC)
         now_ts = now.timestamp()
@@ -2369,7 +2369,7 @@ class MemoryStore:
                 row.get("created_at"), now_ts
             )
 
-        scored_indices = cognitive_rust.score_memories_actr_sqlite(
+        scored_indices = score_memories_actr_sqlite(
             query_vector,
             rows,
             excluded,

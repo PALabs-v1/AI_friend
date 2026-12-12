@@ -3,7 +3,8 @@
 This module is the in-process expression boundary.  It owns the small amount
 of semantic mapping that used to be split between ActionService's inline
 breath tags and its stream hesitation injection; APRA trajectory generation
-remains delegated to the Rust implementation.
+remains delegated to the Rust implementation, with a pure-Python port used
+when the compiled extension is not installed (#302).
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-import cognitive_rust
 from pydantic import BaseModel, Field
 
 from .behavior_contracts import CommunicativeIntent
+from .native_fallbacks import generate_apra_trajectory
 
 TrajectoryFrame = tuple[int, float, float, float]
 
@@ -103,7 +104,7 @@ def derive_speech_expression(
     dopamine = _snapshot_value(state_snapshot, "dopamine", default=0.0)
     adrenaline = _snapshot_value(state_snapshot, "adrenaline", default=0.0)
 
-    trajectory = cognitive_rust.generate_apra_trajectory(
+    trajectory = generate_apra_trajectory(
         valence,
         arousal,
         dominance,
