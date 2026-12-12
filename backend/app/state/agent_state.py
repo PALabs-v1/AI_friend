@@ -103,6 +103,9 @@ def in_hour_window(hour: int, start: int, end: int) -> bool:
 
 # Bounds on the proactive state every snapshot and state.broadcast carries.
 _MAX_INTERACTION_HOURS = 168
+# #306: a restored phasic burst whose remaining amplitude is at or below this
+# is noise and is dropped instead of resurrected.
+_PHASIC_RESTORE_FLOOR = 0.01
 _MAX_PROACTIVE_GOALS = 256
 
 
@@ -626,6 +629,13 @@ class StateService:
         # identifies which OS process (brain vs subconscious) last wrote this revision.
         # Empty string is a valid default for non-agent callers (tests, scripts).
         self.writer_id = writer_id
+        # #306 review: only the brain releases cortisol, so only it writes the
+        # phasic burst to the shared Redis hash. The subconscious's own
+        # StateService never receives the phasic fields (they are not in
+        # state.broadcast), and writing its zero there would erase the burst
+        # the brain hydrates from Redis first. HSET leaves omitted fields as
+        # they were.
+        self.owns_phasic_burst = writer_id != "subconscious_agent"
         # Temperament has to exist before the state it initialises.
         self.persona = persona or PersonaProfile.load()
         self.current_state = AgentState(
@@ -973,6 +983,15 @@ class StateService:
                     goals_json TEXT NOT NULL DEFAULT '[]'
                 )
             """)
+            # #306: the phasic cortisol burst as (peak, event time), so a
+            # restart resumes its decay instead of resetting it to zero.
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS agent_phasic_bursts (
+                    agent_name TEXT PRIMARY KEY,
+                    cortisol_peak REAL NOT NULL DEFAULT 0.0,
+                    cortisol_at REAL NOT NULL DEFAULT 0.0
+                )
+            """)
             # `CREATE TABLE IF NOT EXISTS` does not add a column to a table
             # that already exists from before this field did. Migrated
             # separately by checking pragma_table_info first.
@@ -1043,6 +1062,42 @@ class StateService:
         self.current_state.baseline_dominance = float(
             data.get("baseline_dominance", 0.5)
         )
+        self._restore_cortisol_burst(
+            data.get("cortisol_phasic_peak"), data.get("cortisol_phasic_at")
+        )
+
+    def _restore_cortisol_burst(self, peak: Any, released_at: Any) -> None:
+        """Resume a persisted phasic cortisol burst after a restart (#306).
+
+        Keeps the original `(peak, event time)` so the live decay carries on
+        along the same half-life. Discards the burst when the stored values
+        are missing or unusable, when the clock reads earlier than the event
+        (clock moved backward), or when what remains is at or below
+        `_PHASIC_RESTORE_FLOOR`.
+        """
+        state = self.current_state
+        state.cortisol_phasic_peak = 0.0
+        try:
+            peak = float(peak)
+            released_at = float(released_at)
+        except (TypeError, ValueError):
+            return
+        if not (math.isfinite(peak) and math.isfinite(released_at)) or peak <= 0.0:
+            return
+        elapsed_s = clock.time() - released_at
+        if elapsed_s < 0.0:
+            logger.warning(
+                "[State] Discarding persisted cortisol burst: event time is "
+                "%.0fs in the future (clock moved backward).",
+                -elapsed_s,
+            )
+            return
+        half_life = max(1e-6, float(state.cortisol_halflife_s))
+        remaining = min(1.0, peak) * 0.5 ** (elapsed_s / half_life)
+        if remaining <= _PHASIC_RESTORE_FLOOR:
+            return
+        state.cortisol_phasic_peak = min(1.0, peak)
+        state.cortisol_phasic_at = released_at
 
     def _apply_sqlite_state(
         self, conn: sqlite3.Connection, row: sqlite3.Row, agent_name: str
@@ -1084,6 +1139,13 @@ class StateService:
         goals = _parse_proactive_goals(goals_row[0] if goals_row else None)
         if goals is not None:
             self.proactive_goals = goals
+        burst_row = conn.execute(
+            "SELECT cortisol_peak, cortisol_at FROM agent_phasic_bursts "
+            "WHERE agent_name = ?",
+            (agent_name,),
+        ).fetchone()
+        if burst_row:
+            self._restore_cortisol_burst(burst_row[0], burst_row[1])
 
     async def _hydrate_locked(self, agent_name: str):
         # 1. Try Redis
@@ -1417,6 +1479,12 @@ class StateService:
                 "proactive_goals": _goal_payload(self.proactive_goals),
             }
             goals_json = json.dumps(snapshot["proactive_goals"])
+            # #306: kept out of `snapshot` so the state.broadcast payload is
+            # unchanged; written to both durable stores with the same values.
+            cortisol_burst = (
+                float(getattr(self.current_state, "cortisol_phasic_peak", 0.0)),
+                float(getattr(self.current_state, "cortisol_phasic_at", 0.0)),
+            )
 
             # 1. Save to Redis
             if self.redis_client:
@@ -1434,42 +1502,44 @@ class StateService:
                             f"proactive-watermark:{agent_name}",
                             str(snapshot["last_proactive_attempt"]),
                         )
+                    redis_fields = {
+                        "mood": str(snapshot["mood"]),
+                        "energy": str(snapshot["energy"]),
+                        "dominance": str(snapshot["dominance"]),
+                        "trust_benevolence": str(snapshot["trust_benevolence"]),
+                        "trust_competence": str(snapshot["trust_competence"]),
+                        "trust_integrity": str(snapshot["trust_integrity"]),
+                        "trust": str(snapshot["trust"]),
+                        "attachment": str(snapshot["attachment"]),
+                        "fatigue": str(snapshot["fatigue"]),
+                        "last_user_interaction": str(snapshot["last_user_interaction"]),
+                        "last_proactive_attempt": str(
+                            snapshot["last_proactive_attempt"]
+                        ),
+                        "user_interaction_hours": json.dumps(
+                            snapshot["user_interaction_hours"]
+                        ),
+                        "proactive_goals": goals_json,
+                        "interaction_count": str(snapshot["interaction_count"]),
+                        "inferred_valence": str(snapshot["inferred_valence"]),
+                        "inferred_arousal": str(snapshot["inferred_arousal"]),
+                        "baseline_valence": str(snapshot["baseline_valence"]),
+                        "baseline_arousal": str(snapshot["baseline_arousal"]),
+                        "baseline_dominance": str(snapshot["baseline_dominance"]),
+                        "implied_goals": json.dumps(
+                            self.current_state.user_mental_model.implied_goals
+                        ),
+                        "known_concepts": json.dumps(
+                            self.current_state.user_mental_model.known_concepts
+                        ),
+                    }
+                    if self.owns_phasic_burst:
+                        redis_fields["cortisol_phasic_peak"] = str(cortisol_burst[0])
+                        redis_fields["cortisol_phasic_at"] = str(cortisol_burst[1])
                     await asyncio.to_thread(
                         self.redis_client.hset,
                         f"state:{agent_name}",
-                        mapping={
-                            "mood": str(snapshot["mood"]),
-                            "energy": str(snapshot["energy"]),
-                            "dominance": str(snapshot["dominance"]),
-                            "trust_benevolence": str(snapshot["trust_benevolence"]),
-                            "trust_competence": str(snapshot["trust_competence"]),
-                            "trust_integrity": str(snapshot["trust_integrity"]),
-                            "trust": str(snapshot["trust"]),
-                            "attachment": str(snapshot["attachment"]),
-                            "fatigue": str(snapshot["fatigue"]),
-                            "last_user_interaction": str(
-                                snapshot["last_user_interaction"]
-                            ),
-                            "last_proactive_attempt": str(
-                                snapshot["last_proactive_attempt"]
-                            ),
-                            "user_interaction_hours": json.dumps(
-                                snapshot["user_interaction_hours"]
-                            ),
-                            "proactive_goals": goals_json,
-                            "interaction_count": str(snapshot["interaction_count"]),
-                            "inferred_valence": str(snapshot["inferred_valence"]),
-                            "inferred_arousal": str(snapshot["inferred_arousal"]),
-                            "baseline_valence": str(snapshot["baseline_valence"]),
-                            "baseline_arousal": str(snapshot["baseline_arousal"]),
-                            "baseline_dominance": str(snapshot["baseline_dominance"]),
-                            "implied_goals": json.dumps(
-                                self.current_state.user_mental_model.implied_goals
-                            ),
-                            "known_concepts": json.dumps(
-                                self.current_state.user_mental_model.known_concepts
-                            ),
-                        },
+                        mapping=redis_fields,
                     )
                 except Exception as e:
                     logger.warning(f"Failed to persist state to Redis: {e}")
@@ -1505,6 +1575,7 @@ class StateService:
                         snapshot["user_interaction_hours"][-_MAX_INTERACTION_HOURS:]
                     ),
                     goals_json,
+                    cortisol_burst,
                 )
             except Exception as e:
                 logger.error(f"Failed to persist state to SQLite: {e}")
@@ -1533,7 +1604,13 @@ class StateService:
             f"[State] Persisted to cache (non-blocking Neo4j): V={snapshot['mood']:.2f} Ar={snapshot['energy']:.2f} D={snapshot['dominance']:.2f}"
         )
 
-    def _write_state_row(self, params, hours_json: str, goals_json: str) -> None:
+    def _write_state_row(
+        self,
+        params,
+        hours_json: str,
+        goals_json: str,
+        cortisol_burst: tuple[float, float] = (0.0, 0.0),
+    ) -> None:
         """Write the agent_state row and the two W9 side tables in one
         transaction. Synchronous; called only via `to_thread`.
 
@@ -1605,6 +1682,16 @@ class StateService:
                     ON CONFLICT(agent_name) DO UPDATE SET goals_json = excluded.goals_json
                     """,
                     (params[0], goals_json),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO agent_phasic_bursts (agent_name, cortisol_peak, cortisol_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(agent_name) DO UPDATE SET
+                        cortisol_peak = excluded.cortisol_peak,
+                        cortisol_at = excluded.cortisol_at
+                    """,
+                    (params[0], cortisol_burst[0], cortisol_burst[1]),
                 )
         finally:
             # `finally`, not a trailing call: the original leaked the connection

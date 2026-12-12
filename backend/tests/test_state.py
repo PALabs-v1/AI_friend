@@ -497,3 +497,139 @@ async def test_check_proactive_eligibility_reads_the_persisted_field(tmp_path):
     service.mark_proactive_attempt()
 
     assert service.check_proactive_eligibility() is False
+
+
+# ---------------------------------------------------------------------------
+# #306: the phasic cortisol burst survives a restart and keeps decaying
+# ---------------------------------------------------------------------------
+
+
+async def _restart_after(db_path, seconds_later, release=0.6, redis_data=None):
+    """Persist a mid-stress state, then hydrate a fresh service later.
+
+    A negative `seconds_later` restarts on a clock that reads earlier than
+    the burst, as after the system clock moved backward.
+    """
+    from datetime import datetime, timedelta
+
+    from app import clock
+
+    start = datetime(2030, 1, 1, 12, 0, 0)
+    with clock.use_clock(clock.ManualClock(start)):
+        first = StateService(graph_store=None, db_path=db_path)
+        first.redis_client = None
+        first.current_state.release_cortisol(release)
+        peak = first.current_state.cortisol_phasic_peak
+        await first.persist_state(agent_name="my friend")
+
+    later = clock.ManualClock(start + timedelta(seconds=seconds_later))
+    with clock.use_clock(later):
+        second = StateService(graph_store=None, db_path=db_path)
+        second.redis_client = None
+        if redis_data is not None:
+            second._apply_redis_state(redis_data(first))
+        else:
+            await second.hydrate_state(agent_name="my friend")
+        return peak, second.current_state.cortisol_phasic
+
+
+@pytest.mark.asyncio
+async def test_cortisol_burst_survives_restart_15_minutes_later(tmp_path):
+    peak, restored = await _restart_after(str(tmp_path / "state.db"), 15 * 60)
+    assert peak > 0.0
+    # 0.5 ** (900 / 4500) is about 0.87 of the burst, not a reset to zero.
+    assert restored == pytest.approx(peak * 0.5 ** (900 / 4500), rel=1e-6)
+    assert restored / peak == pytest.approx(0.87, abs=0.01)
+
+
+@pytest.mark.asyncio
+async def test_cortisol_burst_after_ten_half_lives_is_not_resurrected(tmp_path):
+    _peak, restored = await _restart_after(str(tmp_path / "state.db"), 4500 * 11)
+    assert restored == 0.0
+
+
+@pytest.mark.asyncio
+async def test_cortisol_burst_is_discarded_when_the_clock_moved_backward(tmp_path):
+    _peak, restored = await _restart_after(str(tmp_path / "state.db"), -600)
+    assert restored == 0.0
+
+
+@pytest.mark.asyncio
+async def test_cortisol_burst_is_restored_from_redis_fields(tmp_path):
+    def redis_hash(first):
+        return {
+            "cortisol_phasic_peak": str(first.current_state.cortisol_phasic_peak),
+            "cortisol_phasic_at": str(first.current_state.cortisol_phasic_at),
+        }
+
+    peak, restored = await _restart_after(
+        str(tmp_path / "state.db"), 15 * 60, redis_data=redis_hash
+    )
+    assert restored == pytest.approx(peak * 0.5 ** (900 / 4500), rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("peak", "released_at"),
+    [(None, None), ("nan", "1.0"), ("0.5", "inf"), ("-0.3", "1.0"), ("x", "1.0")],
+)
+def test_unusable_persisted_burst_is_dropped(tmp_path, peak, released_at):
+    service = StateService(graph_store=None, db_path=str(tmp_path / "state.db"))
+    service.current_state.cortisol_phasic_peak = 0.4
+    service._restore_cortisol_burst(peak, released_at)
+    assert service.current_state.cortisol_phasic_peak == 0.0
+
+
+class _HashRedis:
+    """Just the Redis calls persist_state and hydrate_state make."""
+
+    def __init__(self):
+        self.hashes: dict[str, dict[str, str]] = {}
+        self.values: dict[str, str] = {}
+
+    def hset(self, name, mapping):
+        self.hashes.setdefault(name, {}).update(mapping)
+
+    def hgetall(self, name):
+        return dict(self.hashes.get(name, {}))
+
+    def get(self, name):
+        return self.values.get(name)
+
+    def eval(self, script, numkeys, key, value):
+        self.values[key] = str(max(float(self.values.get(key, 0.0)), float(value)))
+
+
+@pytest.mark.asyncio
+async def test_subconscious_persist_does_not_erase_the_brains_burst_in_redis(tmp_path):
+    # The subconscious's StateService never receives the phasic fields, so a
+    # persist from it used to write peak 0 over the brain's burst in the
+    # shared Redis hash, and the brain hydrates from Redis before SQLite.
+    from datetime import datetime, timedelta
+
+    from app import clock
+
+    redis = _HashRedis()
+    start = datetime(2030, 1, 1, 12, 0, 0)
+    with clock.use_clock(clock.ManualClock(start)):
+        brain = StateService(graph_store=None, db_path=str(tmp_path / "brain.db"))
+        brain.redis_client = redis
+        brain.current_state.release_cortisol(0.6)
+        peak = brain.current_state.cortisol_phasic_peak
+        await brain.persist_state(agent_name="my friend")
+
+        subconscious = StateService(
+            graph_store=None,
+            db_path=str(tmp_path / "subconscious.db"),
+            writer_id="subconscious_agent",
+        )
+        subconscious.redis_client = redis
+        assert subconscious.current_state.cortisol_phasic_peak == 0.0
+        await subconscious.persist_state(agent_name="my friend")
+
+    with clock.use_clock(clock.ManualClock(start + timedelta(minutes=15))):
+        restarted = StateService(graph_store=None, db_path=str(tmp_path / "brain.db"))
+        restarted.redis_client = redis
+        await restarted.hydrate_state(agent_name="my friend")
+        assert restarted.current_state.cortisol_phasic == pytest.approx(
+            peak * 0.5 ** (900 / 4500), rel=1e-6
+        )
