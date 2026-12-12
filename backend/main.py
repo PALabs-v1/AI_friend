@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager, suppress
 
@@ -24,6 +25,7 @@ from app.logging_config import setup_logging
 from app.nats_inbox import inbox_prefix
 from app.network import is_lan_client_allowed, is_loopback_client
 from app.rate_limit import FixedWindowRateLimiter
+from app.session_tickets import websocket_tickets
 
 # scripts.bootstrap, not scripts: the old import pointed at a module that does not
 # exist, so main.py could not even be imported — the Provisioning Guard below,
@@ -160,34 +162,73 @@ async def require_lan_client(conn: HTTPConnection):
 
 
 async def require_session_auth(conn: HTTPConnection):
-    """Gate LiveKit token issuance behind a shared secret (C1).
+    """Gate the signaling API behind BACKEND_ACCESS_KEY (C1, ANI-12, #309).
 
     require_lan_client only restricts *where* a caller can connect from - with
     LAN_ONLY on, that's still "any device on the WiFi," and with it off, no
     network check applies at all. Without this, anyone who can reach the port
-    can mint a room-join token for themselves. The host running the backend is
-    trusted without a key so same-machine dev/deployments need no extra config;
-    every other caller (another LAN device, or anyone reaching a LAN_ONLY=false
-    deployment) must present BACKEND_ACCESS_KEY.
+    can mint a room-join token, read the friend's memory or import over it.
+
+    How the key may arrive:
+
+    - HTTP: only the `x-backend-key` header. The old `?key=` query fallback is
+      gone; a key in a URL ends up in proxy access logs and browser history.
+      The web UI never holds the key now: it calls the Next.js route handler
+      at `frontend/app/api/backend/[...path]/route.js`, which adds the header
+      server-side.
+    - WebSocket: the header (non-browser clients), or a one-time `?ticket=`
+      from `POST /api/chat/ticket`, because a browser cannot set headers on a
+      WebSocket handshake. See `app/session_tickets.py`.
+
+    The same-machine bypass is opt-in via TRUST_LOOPBACK_CLIENTS. It used to be
+    unconditional, which turned any reverse proxy on the host into an open
+    door, since every proxied request arrives from 127.0.0.1.
 
     Typed on `HTTPConnection` (see `require_lan_client`) so this same
     dependency also gates `/api/chat/ws` -- the chat transcript is as
     sensitive as a room-join token, not less.
     """
     host = conn.client.host if conn.client else None
-    if is_loopback_client(host):
+    if Config.TRUST_LOOPBACK_CLIENTS and is_loopback_client(host):
         return
+
+    if conn.scope.get("type") == "websocket":
+        ticket = conn.query_params.get("ticket")
+        if ticket is not None:
+            if websocket_tickets.consume(ticket):
+                return
+            raise HTTPException(status_code=401, detail="Invalid or expired ticket")
 
     expected = Config.BACKEND_ACCESS_KEY
     if not expected:
         raise HTTPException(
             status_code=503,
-            detail="BACKEND_ACCESS_KEY must be set to serve non-loopback clients",
+            detail="BACKEND_ACCESS_KEY must be set to serve this request",
         )
 
-    provided = conn.headers.get("x-backend-key") or conn.query_params.get("key")
+    provided = conn.headers.get("x-backend-key")
     if not provided or not secrets.compare_digest(provided, expected):
         raise HTTPException(status_code=401, detail="Invalid or missing session key")
+
+
+# LiveKit identities are visible to every participant in the room, and
+# `transport-agent` is the backend's own publisher (transport_agent.py). A
+# caller must not be able to join as it, or as any other mesh service.
+_PARTICIPANT_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_RESERVED_PARTICIPANT_SUFFIXES = ("-agent",)
+
+
+def validate_participant(participant: str) -> str:
+    if not _PARTICIPANT_RE.fullmatch(participant or ""):
+        raise HTTPException(
+            status_code=422,
+            detail="participant must be 1-64 letters, digits, '-' or '_'",
+        )
+    if participant.lower().endswith(_RESERVED_PARTICIPANT_SUFFIXES):
+        raise HTTPException(
+            status_code=422, detail="participant name is reserved for the mesh"
+        )
+    return participant
 
 
 _token_rate_limiter = FixedWindowRateLimiter(
@@ -358,6 +399,7 @@ async def get_status():
 )
 async def get_token(participant: str = "user"):
     """LiveKit Token Endpoint"""
+    validate_participant(participant)
     try:
         token = await backend.get_livekit_token(participant)
         return {"token": token, "url": Config.LIVEKIT_PUBLIC_URL}
@@ -375,6 +417,7 @@ async def get_token(participant: str = "user"):
 )
 async def start_session(participant: str = "user"):
     """Alias for token generation to support legacy frontend calls."""
+    validate_participant(participant)
     try:
         token = await backend.get_livekit_token(participant)
         return {

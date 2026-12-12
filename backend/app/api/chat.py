@@ -30,6 +30,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..agents.base import BaseAgent
 from ..contracts import ChatInput, ChatOutput, Topics
+from ..session_tickets import websocket_tickets
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,22 @@ class ChatBridge(BaseAgent):
 
 
 bridge = ChatBridge()
+
+
+@router.post("/ticket")
+async def mint_chat_ticket() -> dict:
+    """One-time ticket for opening `/api/chat/ws` from a browser (ANI-12).
+
+    A browser cannot put `x-backend-key` on a WebSocket handshake, so the web
+    UI asks the Next.js server for a ticket (the Next.js server holds the key
+    and calls this route with the header), then connects with `?ticket=`.
+    The router-level `require_session_auth` only honours tickets on
+    WebSocket connections, so a ticket can never mint another ticket.
+    """
+    return {
+        "ticket": websocket_tickets.mint(),
+        "expires_in": websocket_tickets.ttl_seconds,
+    }
 
 
 @router.websocket("/ws")

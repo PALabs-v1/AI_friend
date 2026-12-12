@@ -384,11 +384,12 @@ def test_is_loopback_client_rejects_other_lan_devices():
     assert not is_loopback_client(None)
 
 
-def _fake_request(host, headers=None, query_params=None):
+def _fake_request(host, headers=None, query_params=None, scope_type="http"):
     return SimpleNamespace(
         client=SimpleNamespace(host=host),
         headers=headers or {},
         query_params=query_params or {},
+        scope={"type": scope_type},
     )
 
 
@@ -402,14 +403,40 @@ def _fake_request(host, headers=None, query_params=None):
 # session. The tests passed in isolation and failed only once collection order
 # put something else first -- which is how this surfaced: adding an unrelated
 # test file moved them.
-def test_require_session_auth_allows_loopback_without_a_key(monkeypatch):
+def test_require_session_auth_trusts_loopback_only_when_flagged(monkeypatch):
+    """ANI-12 / #309: a reverse proxy on the same host makes every outside
+    request arrive from 127.0.0.1, so loopback is no longer a free pass unless
+    the operator opts in with TRUST_LOOPBACK_CLIENTS."""
     import asyncio as _asyncio
+
+    from fastapi import HTTPException
 
     import main
     from app import config as config_module
 
-    monkeypatch.setattr(config_module.config_instance, "BACKEND_ACCESS_KEY", None)
+    monkeypatch.setattr(config_module.config_instance, "BACKEND_ACCESS_KEY", "k")
+    monkeypatch.setattr(config_module.config_instance, "TRUST_LOOPBACK_CLIENTS", False)
+    for host in ("127.0.0.1", "::1"):
+        try:
+            _asyncio.run(main.require_session_auth(_fake_request(host)))
+            assert False, "expected HTTPException"
+        except HTTPException as e:
+            assert e.status_code == 401
+
+    monkeypatch.setattr(config_module.config_instance, "TRUST_LOOPBACK_CLIENTS", True)
     _asyncio.run(main.require_session_auth(_fake_request("127.0.0.1")))
+    # The flag never extends to other LAN devices.
+    try:
+        _asyncio.run(main.require_session_auth(_fake_request("192.168.1.42")))
+        assert False, "expected HTTPException"
+    except HTTPException as e:
+        assert e.status_code == 401
+
+
+def test_trust_loopback_clients_defaults_off():
+    from app.config import AppSettings
+
+    assert AppSettings.model_fields["TRUST_LOOPBACK_CLIENTS"].default is False
 
 
 def test_require_session_auth_rejects_lan_client_without_key_configured(
@@ -466,12 +493,85 @@ def test_require_session_auth_accepts_lan_client_with_correct_key(monkeypatch):
             _fake_request("192.168.1.42", headers={"x-backend-key": "correct-key"})
         )
     )
-    # Also accepted via the ?key= query param fallback.
-    _asyncio.run(
-        main.require_session_auth(
-            _fake_request("192.168.1.42", query_params={"key": "correct-key"})
-        )
+
+
+def test_require_session_auth_rejects_key_in_query_string(monkeypatch):
+    """ANI-12: `?key=` lands in access logs and browser history, so HTTP
+    routes accept the key only as the `x-backend-key` header now."""
+    import asyncio as _asyncio
+
+    from fastapi import HTTPException
+
+    import main
+    from app import config as config_module
+
+    monkeypatch.setattr(
+        config_module.config_instance, "BACKEND_ACCESS_KEY", "correct-key"
     )
+    for scope_type in ("http", "websocket"):
+        try:
+            _asyncio.run(
+                main.require_session_auth(
+                    _fake_request(
+                        "192.168.1.42",
+                        query_params={"key": "correct-key"},
+                        scope_type=scope_type,
+                    )
+                )
+            )
+            assert False, "expected HTTPException"
+        except HTTPException as e:
+            assert e.status_code == 401
+
+
+def test_websocket_ticket_is_single_use_and_http_ignores_it(monkeypatch):
+    import asyncio as _asyncio
+
+    from fastapi import HTTPException
+
+    import main
+    from app import config as config_module
+    from app.session_tickets import TicketStore
+
+    monkeypatch.setattr(config_module.config_instance, "BACKEND_ACCESS_KEY", "k")
+    store = TicketStore()
+    monkeypatch.setattr(main, "websocket_tickets", store)
+
+    ticket = store.mint()
+    # A ticket on a plain HTTP request is not a credential.
+    try:
+        _asyncio.run(
+            main.require_session_auth(
+                _fake_request("192.168.1.42", query_params={"ticket": ticket})
+            )
+        )
+        assert False, "expected HTTPException"
+    except HTTPException as e:
+        assert e.status_code == 401
+    assert len(store) == 1  # and it was not consumed by that attempt
+
+    ws = _fake_request(
+        "192.168.1.42", query_params={"ticket": ticket}, scope_type="websocket"
+    )
+    _asyncio.run(main.require_session_auth(ws))
+    try:
+        _asyncio.run(main.require_session_auth(ws))
+        assert False, "expected HTTPException on reuse"
+    except HTTPException as e:
+        assert e.status_code == 401
+
+
+def test_participant_names_are_validated():
+    from fastapi import HTTPException
+
+    import main
+
+    assert main.validate_participant("user") == "user"
+    assert main.validate_participant("phone_2-a") == "phone_2-a"
+    for bad in ("", "a" * 65, "transport-agent", "Voice-Agent", "x y", "u/../v"):
+        with pytest.raises(HTTPException) as exc:
+            main.validate_participant(bad)
+        assert exc.value.status_code == 422
 
 
 def test_require_token_rate_limit_blocks_after_the_configured_max(monkeypatch):

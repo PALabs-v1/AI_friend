@@ -46,17 +46,34 @@ export function useChatSocket() {
     const wsRef = useRef(null);
     const reconnectAttempt = useRef(0);
     const reconnectTimer = useRef(null);
-    const closedByUnmount = useRef(false);
 
     useEffect(() => {
-        closedByUnmount.current = false;
+        // Per-run flag, not a ref: StrictMode mounts, unmounts and mounts
+        // again, and a shared ref reset by the second mount would let the
+        // first run's pending ticket fetch open a socket nothing closes.
+        let cancelled = false;
 
-        function connect() {
+        function scheduleReconnect() {
+            if (cancelled) return;
+            const delay = Math.min(
+                RECONNECT_MAX_MS,
+                RECONNECT_BASE_MS * 2 ** reconnectAttempt.current
+            );
+            reconnectAttempt.current += 1;
+            reconnectTimer.current = setTimeout(connect, delay);
+        }
+
+        async function connect() {
             let ws;
             try {
-                ws = new WebSocket(backendWsUrl('/api/chat/ws'));
+                // Each attempt mints a fresh single-use ticket; a ticket from
+                // an earlier attempt is already spent or expired.
+                const url = await backendWsUrl('/api/chat/ws');
+                if (cancelled) return;
+                ws = new WebSocket(url);
             } catch {
                 setError('Could not open a chat connection.');
+                scheduleReconnect();
                 return;
             }
             wsRef.current = ws;
@@ -82,22 +99,18 @@ export function useChatSocket() {
             };
 
             ws.onclose = () => {
-                setConnected(false);
-                wsRef.current = null;
-                if (closedByUnmount.current) return;
-                const delay = Math.min(
-                    RECONNECT_MAX_MS,
-                    RECONNECT_BASE_MS * 2 ** reconnectAttempt.current
-                );
-                reconnectAttempt.current += 1;
-                reconnectTimer.current = setTimeout(connect, delay);
+                if (wsRef.current === ws) {
+                    wsRef.current = null;
+                    setConnected(false);
+                }
+                scheduleReconnect();
             };
         }
 
         connect();
 
         return () => {
-            closedByUnmount.current = true;
+            cancelled = true;
             if (reconnectTimer.current) clearTimeout(reconnectTimer.current);
             wsRef.current?.close();
         };

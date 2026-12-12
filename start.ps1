@@ -22,6 +22,25 @@ if (-not (Test-Path ".env")) {
     exit 1
 }
 
+# The backend now refuses requests when no access key is configured, and the
+# frontend's server-side proxy needs the same key (ANI-12). Generate one into
+# .env on first launch so a fresh checkout still starts with no manual step.
+$EnvLines = Get-Content ".env"
+$KeyLine = $EnvLines | Where-Object { $_ -match '^BACKEND_ACCESS_KEY=' } | Select-Object -First 1
+if (-not $KeyLine -or $KeyLine -match '^BACKEND_ACCESS_KEY=\s*$') {
+    $Bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($Bytes)
+    $NewKey = -join ($Bytes | ForEach-Object { $_.ToString("x2") })
+    if ($KeyLine) {
+        $EnvLines = $EnvLines | ForEach-Object { if ($_ -match '^BACKEND_ACCESS_KEY=') { "BACKEND_ACCESS_KEY=$NewKey" } else { $_ } }
+        Set-Content -Path ".env" -Value $EnvLines
+    } else {
+        # Leading newline: .env may not end with one, and the key must start its own line.
+        Add-Content -Path ".env" -Value "`nBACKEND_ACCESS_KEY=$NewKey"
+    }
+    Write-Host "==> Generated BACKEND_ACCESS_KEY in .env" -ForegroundColor Cyan
+}
+
 # 2. Check Docker Desktop
 try {
     docker info | Out-Null

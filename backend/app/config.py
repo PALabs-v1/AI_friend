@@ -103,6 +103,14 @@ class AppSettings(BaseSettings):
     ALLOWED_ORIGINS_STR: str = Field(default="*", alias="ALLOWED_ORIGINS")
     LAN_ONLY: bool = True
     BACKEND_ACCESS_KEY: str | None = None
+    # ANI-12 / #309: callers on the backend's own loopback interface used to
+    # skip BACKEND_ACCESS_KEY unconditionally. Any reverse proxy, tunnel or
+    # sidecar on the same host (Nginx, Caddy, Traefik, Tailscale Serve) makes
+    # every outside request look like 127.0.0.1, so that bypass silently
+    # opened /token, /api/friend/import and the chat socket to anyone. Off by
+    # default now; turn it on only for a bare single-machine setup with no
+    # proxy in front of port 8000.
+    TRUST_LOOPBACK_CLIENTS: bool = False
     # C4: unchanged default (0.0.0.0) so nothing breaks today -- Docker
     # deployments need this regardless of LAN_ONLY, since Docker's port
     # publishing forwards to the container's network interface, not loopback.
