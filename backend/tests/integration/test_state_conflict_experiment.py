@@ -11,7 +11,7 @@ and one silently overwriting the other's fresher appraisal with a stale one.
 function, calling `apply_external_state` with hand-built dicts. This file is
 the thing the plan calls "§18 Experiment 3": the same guard exercised over
 the actual mesh transport (mocked JetStream, real `BaseAgent.publish`/
-`subscribe` wire path, real `orjson`/`json` (de)serialization), with two
+`subscribe` wire path, real JSON (de)serialization), with two
 independent `StateService` instances standing in for the two real OS
 processes -- turning the design document's "hazard, not observed race" into
 a reproducible, asserted-on result.
