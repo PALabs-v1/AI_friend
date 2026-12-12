@@ -8,7 +8,7 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .memory_records import (
@@ -21,6 +21,25 @@ from .memory_records import (
     ProcedureRecord,
     RecordNotFoundError,
 )
+
+
+def _created_at_seconds(value: object) -> float:
+    """A procedure's `created_at` as epoch seconds.
+
+    This store writes `str(time.time())`, but the column is TEXT and a row
+    written another way holds an ISO timestamp, which `float()` rejects
+    (#308). A naive ISO value is read as UTC.
+    """
+    if isinstance(value, int | float):
+        return float(value)
+    text = str(value).strip()
+    try:
+        return float(text)
+    except ValueError:
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        return parsed.timestamp()
 
 
 class TemporalMemoryStore:
@@ -248,9 +267,7 @@ class TemporalMemoryStore:
         """Return every stored belief in recorded-time order."""
         return await asyncio.to_thread(self._query_historical_beliefs_sync, subject)
 
-    def _query_historical_beliefs_sync(
-        self, subject: str | None
-    ) -> list[BeliefRecord]:
+    def _query_historical_beliefs_sync(self, subject: str | None) -> list[BeliefRecord]:
         sql = "SELECT * FROM beliefs"
         parameters: tuple[object, ...] = ()
         if subject is not None:
@@ -294,11 +311,18 @@ class TemporalMemoryStore:
                         SET valid_until = ?, status = 'SUPERSEDED', superseded_by = ?
                         WHERE record_id = ?
                         """,
-                        (new_record.valid_from, new_record.record_id, existing.record_id),
+                        (
+                            new_record.valid_from,
+                            new_record.record_id,
+                            existing.record_id,
+                        ),
                     )
                     self._insert_belief(
                         new_record.model_copy(
-                            update={"status": "ACTIVE", "contradicts_id": existing.record_id}
+                            update={
+                                "status": "ACTIVE",
+                                "contradicts_id": existing.record_id,
+                            }
                         )
                     )
                 elif decision.contradiction_type == "CORRECTION":
@@ -312,7 +336,10 @@ class TemporalMemoryStore:
                     )
                     self._insert_belief(
                         new_record.model_copy(
-                            update={"status": "ACTIVE", "contradicts_id": existing.record_id}
+                            update={
+                                "status": "ACTIVE",
+                                "contradicts_id": existing.record_id,
+                            }
                         )
                     )
                 elif decision.contradiction_type == "CONFLICT":
@@ -341,7 +368,11 @@ class TemporalMemoryStore:
                         SET confidence = CASE WHEN confidence < ? THEN ? ELSE confidence END
                         WHERE record_id = ?
                         """,
-                        (new_record.confidence, new_record.confidence, existing.record_id),
+                        (
+                            new_record.confidence,
+                            new_record.confidence,
+                            existing.record_id,
+                        ),
                     )
                     self._connection.execute(
                         """
@@ -418,7 +449,7 @@ class TemporalMemoryStore:
             steps=list(json.loads(row["steps_json"])),
             preconditions=list(json.loads(row["preconditions_json"] or "[]")),
             postconditions=list(json.loads(row["postconditions_json"] or "[]")),
-            created_at=float(row["created_at"]),
+            created_at=_created_at_seconds(row["created_at"]),
             status=str(row["status"]),
         )
 
