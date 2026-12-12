@@ -2,9 +2,9 @@
 harness's `CodexClient` (D-086), plus counted retries (D-055) and a hard stop on
 a usage limit (D-054).
 
-The product client is not changed. It returns a fixed error text on failure
-and drops the CLI's output, so this module reads that output through the
-client's own `popen` hook.
+The product client is not changed. It raises `ModelUnavailable` or
+`ModelTimeout` on failure and drops the CLI's output, so this module reads that
+output through the client's own `popen` hook.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from typing import Any
 
 from app.llm.claude_code_client import ClaudeCodeClient
 
-# `GENERATE_ERROR` and `STREAM_ERROR` are the two texts both clients return
-# instead of raising.
+# `GENERATE_ERROR` and `STREAM_ERROR` are the two texts this wrapper returns
+# when no attempt succeeds (CodexClient also returns them instead of raising).
 from evals.brainbench.baseline.slice4_codex import (
     GENERATE_ERROR,
     STREAM_ERROR,

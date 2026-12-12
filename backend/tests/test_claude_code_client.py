@@ -1,9 +1,11 @@
 import asyncio
 import json
+import sys
 
 import pytest
 
 from app.llm.claude_code_client import ClaudeCodeClient
+from app.llm.errors import ModelTimeout, ModelUnavailable
 
 
 def _delta(text: str) -> bytes:
@@ -170,7 +172,7 @@ async def _raise_file_not_found():
 
 
 @pytest.mark.asyncio
-async def test_generate_timeout_kills_process_and_returns_standard_fallback():
+async def test_generate_timeout_kills_process_and_raises_model_timeout():
     class SlowProcess(FakeProcess):
         def __init__(self):
             super().__init__(returncode=None)
@@ -183,7 +185,8 @@ async def test_generate_timeout_kills_process_and_returns_standard_fallback():
     client = ClaudeCodeClient(
         timeout=0.1, popen=lambda *args, **kwargs: _return(process)
     )
-    assert await client.generate("prompt") == "Error generating response."
+    with pytest.raises(ModelTimeout):
+        await client.generate("prompt")
     assert process.killed is True
 
 
@@ -204,29 +207,39 @@ async def test_generate_timeout_is_a_total_deadline_across_process_stages():
         return process
 
     client = ClaudeCodeClient(timeout=0.2, popen=slow_popen)
-    assert await client.generate("prompt") == "Error generating response."
+    with pytest.raises(ModelTimeout):
+        await client.generate("prompt")
     assert process.killed is True
 
 
 @pytest.mark.asyncio
-async def test_nonzero_exit_returns_standard_fallback():
+async def test_nonzero_exit_raises_model_unavailable():
     process = FakeProcess(stderr=b"failure", returncode=2)
     client = ClaudeCodeClient(popen=lambda *args, **kwargs: _return(process))
-    assert await client.generate("prompt") == "Error generating response."
+    with pytest.raises(ModelUnavailable):
+        await client.generate("prompt")
 
 
 @pytest.mark.asyncio
-async def test_stream_nonzero_exit_yields_standard_fallback():
+async def test_missing_cli_raises_model_unavailable():
+    client = ClaudeCodeClient(popen=lambda *args, **kwargs: _raise_file_not_found())
+    with pytest.raises(ModelUnavailable):
+        await client.generate("prompt")
+    with pytest.raises(ModelUnavailable):
+        [chunk async for chunk in client.generate_stream("prompt")]
+
+
+@pytest.mark.asyncio
+async def test_stream_nonzero_exit_raises_model_unavailable():
     process = StreamingProcess([], auto_eof=True)
     process.returncode = 2
     client = ClaudeCodeClient(popen=lambda *args, **kwargs: _return(process))
-    assert [chunk async for chunk in client.generate_stream("prompt")] == [
-        "I'm having trouble thinking right now..."
-    ]
+    with pytest.raises(ModelUnavailable):
+        [chunk async for chunk in client.generate_stream("prompt")]
 
 
 @pytest.mark.asyncio
-async def test_stream_timeout_kills_process_and_yields_standard_fallback():
+async def test_stream_timeout_kills_process_and_raises_model_timeout():
     class StallingStdout:
         async def readline(self):
             await asyncio.Event().wait()
@@ -236,9 +249,8 @@ async def test_stream_timeout_kills_process_and_yields_standard_fallback():
     client = ClaudeCodeClient(
         timeout=0.1, popen=lambda *args, **kwargs: _return(process)
     )
-    assert [chunk async for chunk in client.generate_stream("prompt")] == [
-        "I'm having trouble thinking right now..."
-    ]
+    with pytest.raises(ModelTimeout):
+        [chunk async for chunk in client.generate_stream("prompt")]
     assert process.killed is True
 
 
@@ -305,3 +317,110 @@ async def test_cli_runs_from_an_empty_neutral_directory_and_close_removes_it():
     assert repo_root not in Path(cwd).resolve().parents
     await client.close()
     assert not os.path.exists(cwd)
+
+
+def test_model_timeout_is_still_a_timeout_error():
+    """Callers that already handle TimeoutError keep handling a model timeout."""
+    assert issubclass(ModelTimeout, TimeoutError)
+    assert not issubclass(ModelUnavailable, TimeoutError)
+
+
+# A stand-in CLI: a real child process that reads nothing and never answers,
+# so only the client can end it.
+_SLEEPER = "import time\nwhile True:\n    time.sleep(1)\n"
+# A stand-in CLI that streams one event, then waits forever.
+_STREAMER = (
+    "import json, sys, time\n"
+    "event = {'type': 'stream_event', 'event': {'type': 'content_block_delta',"
+    " 'delta': {'type': 'text_delta', 'text': 'hello'}}}\n"
+    "sys.stdout.write(json.dumps(event) + '\\n')\n"
+    "sys.stdout.flush()\n"
+    "while True:\n    time.sleep(1)\n"
+)
+
+
+def _real_cli(script, children):
+    async def popen(*_command, **kwargs):
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", script, **kwargs
+        )
+        children.append(process)
+        return process
+
+    return popen
+
+
+@pytest.mark.asyncio
+async def test_cancelling_generate_terminates_the_child_process():
+    """Barge-in cancels the reply task; the claude process must not outlive it."""
+    children = []
+    client = ClaudeCodeClient(timeout=30, popen=_real_cli(_SLEEPER, children))
+    task = asyncio.create_task(client.generate("prompt"))
+    while not children:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(children[0].wait(), timeout=5)
+    assert children[0].returncode is not None
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_closing_a_stream_early_terminates_the_child_process():
+    """A consumer that stops reading (GeneratorExit) must not orphan the CLI."""
+    children = []
+    client = ClaudeCodeClient(timeout=30, popen=_real_cli(_STREAMER, children))
+    stream = client.generate_stream("prompt")
+    assert await asyncio.wait_for(anext(stream), timeout=5) == "hello"
+    assert children[0].returncode is None
+
+    await stream.aclose()
+    assert children[0].returncode is not None
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_stream_terminates_the_child_process():
+    children = []
+    client = ClaudeCodeClient(timeout=30, popen=_real_cli(_STREAMER, children))
+
+    async def consume():
+        return [chunk async for chunk in client.generate_stream("prompt")]
+
+    task = asyncio.create_task(consume())
+    while not children:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(children[0].wait(), timeout=5)
+    assert children[0].returncode is not None
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_stream_reads_stdout_while_the_prompt_is_still_being_written():
+    """The child may print before it has read all of stdin. Draining stdin
+    first, then reading stdout, deadlocks once both pipes are full."""
+    # Prints enough to fill the stdout pipe before reading any input, then
+    # reads all of stdin and exits.
+    script = (
+        "import json, sys\n"
+        "event = {'type': 'stream_event', 'event': {'type': 'content_block_delta',"
+        " 'delta': {'type': 'text_delta', 'text': 'x' * 1000}}}\n"
+        "line = json.dumps(event) + '\\n'\n"
+        "for _ in range(400):\n    sys.stdout.write(line)\n"
+        "sys.stdout.flush()\n"
+        "sys.stdin.read()\n"
+    )
+    children = []
+    client = ClaudeCodeClient(timeout=20, popen=_real_cli(script, children))
+    big_prompt = "p" * (4 * 1024 * 1024)
+    chunks = [chunk async for chunk in client.generate_stream(big_prompt)]
+    assert len(chunks) == 400
+    assert children[0].returncode == 0
+    await client.close()
