@@ -10,10 +10,10 @@ import time
 from typing import Any
 
 import nats
-import orjson
 
 from ..errors import AgentError
 from ..metrics import SubjectMetrics
+from ..utils import json_codec
 from ..utils.background_tasks import spawn_background
 
 logger = logging.getLogger(__name__)
@@ -360,7 +360,7 @@ class BaseAgent:
             if is_binary and isinstance(data, (bytes, bytearray)):
                 # Direct Binary Transport with Headers
                 headers = {
-                    "X-Latency-Meta": orjson.dumps(meta).decode(),
+                    "X-Latency-Meta": json_codec.dumps(meta).decode(),
                     "X-Payload-Format": "binary/raw-pcm",
                 }
                 try:
@@ -373,7 +373,7 @@ class BaseAgent:
                 # Standard JSON Transport
                 if isinstance(data, dict):
                     data["latency_metadata"] = meta
-                payload = orjson.dumps(data)
+                payload = json_codec.dumps(data)
 
                 # Use JetStream with explicit timeout and core NATS fallback
                 try:
