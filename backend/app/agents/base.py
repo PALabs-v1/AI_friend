@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -17,6 +18,43 @@ from ..utils import json_codec
 from ..utils.background_tasks import spawn_background
 
 logger = logging.getLogger(__name__)
+
+
+def _callback_accepts_metadata(callback) -> bool:
+    """True when `callback` can be called as `callback(data, metadata=...)`."""
+    try:
+        params = inspect.signature(callback).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    for param in params:
+        if param.kind is inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == "metadata" and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+def _decode_latency_header(subject: str, raw: Any) -> dict[str, Any] | None:
+    """Decode an `X-Latency-Meta` header; None means use the raw fallback."""
+    try:
+        meta = json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        logger.warning(
+            "Header validation failed on %s: %s. Using fallback.", subject, exc
+        )
+        return None
+    if not isinstance(meta, dict):
+        logger.warning(
+            "Header validation failed on %s: X-Latency-Meta is %s, not an "
+            "object. Using fallback.",
+            subject,
+            type(meta).__name__,
+        )
+        return None
+    return meta
 
 
 class JetStreamPublishFailed(RuntimeError, AgentError):
@@ -479,6 +517,43 @@ class BaseAgent:
                 e,
             )
 
+    async def _dispatch_mesh_message(
+        self, subject: str, msg, callback, accepts_metadata: bool
+    ) -> None:
+        """Invoke `callback` exactly once for one delivery (#221).
+
+        Decoding the `X-Latency-Meta` header is the only step that may pick
+        the raw fallback. Errors raised by the callback propagate to the
+        caller, which owns the ACK/NAK/TERM decision.
+        """
+        if msg.headers and "X-Latency-Meta" in msg.headers:
+            meta = _decode_latency_header(subject, msg.headers["X-Latency-Meta"])
+            if meta is None:
+                await callback(msg.data)
+                return
+            self._safe_record_consume(subject, meta)
+            if accepts_metadata:
+                await callback(msg.data, metadata=meta)
+            else:
+                await callback(msg.data)
+            return
+
+        data = json.loads(msg.data.decode())
+        if isinstance(data, dict):
+            self._safe_record_consume(subject, data.get("latency_metadata"))
+        await callback(data)
+
+    def _safe_record_consume(self, subject: str, meta: Any) -> None:
+        """Metrics never change how a message is dispatched or acked."""
+        try:
+            self._record_subject_metric(
+                subject,
+                direction="consume",
+                latency_ms=self._extract_latency_ms(meta),
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.debug("Consume metric failed on %s: %s", subject, exc)
+
     async def subscribe(
         self,
         subject: str,
@@ -508,6 +583,11 @@ class BaseAgent:
         if not self.js:
             await self.connect()
 
+        # #221: decide once, from the signature, whether the callback takes
+        # `metadata=`. A TypeError raised inside the callback is a handler
+        # failure, never a hint about its signature.
+        accepts_metadata = _callback_accepts_metadata(callback)
+
         async def _handler(msg):
             # A1: Long-running cognitive turns (chat.*) can exceed JetStream's
             # default AckWait, causing mid-generation redelivery and duplicate
@@ -516,35 +596,9 @@ class BaseAgent:
             if subject.startswith("chat.") and hasattr(msg, "in_progress"):
                 hb_task = asyncio.create_task(self._ack_heartbeat(msg))
             try:
-                # 1. Check for Binary Payload + Headers
-                if msg.headers and "X-Latency-Meta" in msg.headers:
-                    try:
-                        meta = json.loads(msg.headers["X-Latency-Meta"])
-                        self._record_subject_metric(
-                            subject,
-                            direction="consume",
-                            latency_ms=self._extract_latency_ms(meta),
-                        )
-                        # Return binary data as-is if it's the target format
-                        # or wrap it if the agent expects a dict with meta
-                        await callback(msg.data, metadata=meta)
-                    except Exception as he:
-                        logger.warning(
-                            f"Header validation failed on {subject}: {he}. Using fallback."
-                        )
-                        await callback(msg.data)
-                else:
-                    # 2. Standard JSON Fallback
-                    data = json.loads(msg.data.decode())
-                    if isinstance(data, dict):
-                        self._record_subject_metric(
-                            subject,
-                            direction="consume",
-                            latency_ms=self._extract_latency_ms(
-                                data.get("latency_metadata")
-                            ),
-                        )
-                    await callback(data)
+                await self._dispatch_mesh_message(
+                    subject, msg, callback, accepts_metadata
+                )
 
                 if hb_task:
                     hb_task.cancel()
