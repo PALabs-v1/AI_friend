@@ -153,3 +153,25 @@ def test_a_keyword_only_subscribe_subject_is_not_a_silent_pass(audit, tmp_path):
         assert any(g.startswith("unresolved subscribe subject:") for g in gaps)
     finally:
         path.unlink()
+
+
+def test_a_shared_inbox_grant_fails_least_privilege(audit, uses):
+    """F-020 / ANI-13: `_INBOX.>` lets one identity read every other
+    identity's replies and push deliveries. Only `_INBOX.<user>.>` passes."""
+    conf = (BACKEND.parent / "nats-accounts.conf").read_text()
+    assert '"_INBOX.>"' not in conf
+    shared = conf.replace('"_INBOX.vision_agent.>"', '"_INBOX.>"')
+    excess = audit.find_excess(uses, conf_text=shared)
+    assert any(
+        e.startswith("vision_agent: subscribe grant _INBOX.> reaches other identities")
+        for e in excess
+    )
+
+
+def test_every_identity_is_granted_only_its_own_inbox(audit):
+    grants = audit.parse_accounts_conf(
+        (BACKEND.parent / "nats-accounts.conf").read_text()
+    )
+    for user, grant in grants.items():
+        inboxes = [p for p in grant.subscribe if p.startswith("_INBOX")]
+        assert inboxes == [f"_INBOX.{user}.>"], (user, inboxes)

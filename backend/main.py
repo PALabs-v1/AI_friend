@@ -21,6 +21,7 @@ from app.api.persona import router as persona_router
 from app.api.voice import router as voice_router
 from app.config import Config
 from app.logging_config import setup_logging
+from app.nats_inbox import inbox_prefix
 from app.network import is_lan_client_allowed, is_loopback_client
 from app.rate_limit import FixedWindowRateLimiter
 
@@ -79,7 +80,11 @@ class AIBackend:
             nats_user = os.getenv("NATS_USER")
             nats_password = os.getenv("NATS_PASSWORD")
             if nats_user and nats_password:
-                connect_kwargs.update(user=nats_user, password=nats_password)
+                connect_kwargs.update(
+                    user=nats_user,
+                    password=nats_password,
+                    inbox_prefix=inbox_prefix(nats_user),
+                )
             self.nc = await nats.connect(Config.NATS_URL, **connect_kwargs)
             logger.info(f"Connected to NATS at {Config.NATS_URL}")
             self.is_ready = True

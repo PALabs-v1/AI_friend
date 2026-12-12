@@ -96,10 +96,21 @@ BASE_AGENT_SUBSCRIBES = ("cache.sync",)
 SET_STATE_SUBJECT = "state.update"  # BaseAgent.set_state
 RECONCILE_KWARGS = {"ack_wait", "max_deliver"}
 
-# Replies and push deliveries arrive on _INBOX subjects. Every Python agent
-# consumes through JetStream push consumers and publishes with JetStream acks;
-# a Rust agent needs it only if it uses JetStream or request/reply.
-INBOX = "_INBOX.>"
+# Replies and push deliveries arrive on the identity's own inbox subjects,
+# `_INBOX.<user>.>` (F-020, app/nats_inbox.py). Every Python agent consumes
+# through JetStream push consumers and publishes with JetStream acks; a Rust
+# agent needs it only if it uses JetStream or request/reply.
+INBOX_ROOT = "_INBOX"
+
+
+def inbox_grant(user: str) -> str:
+    return f"{INBOX_ROOT}.{user}.>"
+
+
+def _is_inbox_pattern(pattern: str) -> bool:
+    return pattern == INBOX_ROOT or pattern.startswith(INBOX_ROOT + ".")
+
+
 RUST_USES_INBOX = re.compile(r"\bjetstream\b|\.request\(")
 
 # Publish calls whose subject is a variable, so the scan cannot read it. Each
@@ -418,11 +429,11 @@ def needed_subscribes(user: str, uses: Uses) -> set[str]:
     path), so deliveries arrive on _INBOX and no plain subject is needed.
     Rust agents subscribe over core NATS, one grant per subject."""
     if user in PYTHON_ENTRIES:
-        return {INBOX}
+        return {inbox_grant(user)}
     needed = set(uses.subscribes.get(user, {}))
     crate = BACKEND_ROOT / RUST_ENTRIES[user]
     if any(RUST_USES_INBOX.search(f.read_text()) for f in crate.rglob("*.rs")):
-        needed.add(INBOX)
+        needed.add(inbox_grant(user))
     return needed
 
 
@@ -469,8 +480,9 @@ def find_gaps(uses: Uses | None = None, conf_text: str | None = None) -> list[st
         for subject in sorted(uses.publishes.get(user, ())):
             if not _covered(subject, grant.publish):
                 gaps.append(f"{user}: publishes {subject}, not in its publish grant")
-        if INBOX in needed_subscribes(user, uses) and INBOX not in grant.subscribe:
-            gaps.append(f"{user}: needs {INBOX} to receive replies and deliveries")
+        inbox = inbox_grant(user)
+        if inbox in needed_subscribes(user, uses) and inbox not in grant.subscribe:
+            gaps.append(f"{user}: needs {inbox} to receive replies and deliveries")
         for subject, sub in sorted(uses.subscribes.get(user, {}).items()):
             if user in RUST_ENTRIES:
                 if not _covered(subject, grant.subscribe):
@@ -563,12 +575,20 @@ def find_excess(uses: Uses | None = None, conf_text: str | None = None) -> list[
                     f"{user}: may publish {pattern}, which its code never does"
                 )
         needed_sub = needed_subscribes(user, uses)
+        inbox = inbox_grant(user)
         for pattern in grant.subscribe:
-            if pattern == INBOX:
-                if INBOX not in needed_sub:
-                    excess.append(f"{user}: subscribe grant {INBOX} is never needed")
+            if _is_inbox_pattern(pattern):
+                if pattern != inbox:
+                    excess.append(
+                        f"{user}: subscribe grant {pattern} reaches other identities'"
+                        f" inboxes; it should be {inbox}"
+                    )
+                elif inbox not in needed_sub:
+                    excess.append(f"{user}: subscribe grant {inbox} is never needed")
             elif not any(
-                subject_matches_pattern(s, pattern) for s in needed_sub if s != INBOX
+                subject_matches_pattern(s, pattern)
+                for s in needed_sub
+                if not _is_inbox_pattern(s)
             ):
                 excess.append(
                     f"{user}: may subscribe {pattern}, which its code never does"

@@ -12,6 +12,7 @@ import nats
 
 from ..errors import AgentError
 from ..metrics import SubjectMetrics
+from ..nats_inbox import inbox_prefix
 from ..utils import json_codec
 from ..utils.background_tasks import spawn_background
 
@@ -158,6 +159,9 @@ class BaseAgent:
             }
             connect_kwargs["user"] = self.nats_user
             connect_kwargs["password"] = self.nats_password
+            # Replies and push deliveries land under this identity's own
+            # inbox prefix, the only _INBOX subjects it may subscribe to.
+            connect_kwargs["inbox_prefix"] = inbox_prefix(self.nats_user)
             self.nc = await nats.connect(self.nats_url, **connect_kwargs)
             self.js = self.nc.jetstream()
             # Runtime identities intentionally lack stream-administration

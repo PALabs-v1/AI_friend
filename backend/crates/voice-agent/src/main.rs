@@ -75,6 +75,19 @@ fn stop_aborts_generation(stop: &contracts::AudioStop) -> bool {
 /// `NATS_USER`/`NATS_PASSWORD` internally so tests can exercise both
 /// branches without mutating this process's real environment (`cargo test`
 /// runs tests in parallel by default, and threads share one environment).
+/// `_INBOX.<user>`: the per-identity inbox prefix (F-020 / ANI-13). The user
+/// becomes a subject token, so it must not contain dots, spaces or wildcards.
+fn inbox_prefix(user: &str) -> Result<String> {
+    if user.is_empty()
+        || !user
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        anyhow::bail!("NATS user {user:?} cannot be used as an inbox subject token");
+    }
+    Ok(format!("_INBOX.{user}"))
+}
+
 async fn connect_nats(
     url: &str,
     user: Option<String>,
@@ -82,7 +95,12 @@ async fn connect_nats(
 ) -> Result<async_nats::Client> {
     match (user, password) {
         (Some(user), Some(password)) if !user.is_empty() && !password.is_empty() => {
+            // F-020 / ANI-13: replies and JetStream deliveries arrive under
+            // this identity's own prefix, the only _INBOX subjects
+            // nats-accounts.conf lets it subscribe to. Must match
+            // app/nats_inbox.py::inbox_prefix on the Python side.
             async_nats::ConnectOptions::new()
+                .custom_inbox_prefix(inbox_prefix(&user)?)
                 .user_and_password(user, password)
                 .connect(url)
                 .await
@@ -1947,6 +1965,14 @@ fn now_seconds() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inbox_prefix_is_scoped_to_the_nats_user() {
+        assert_eq!(inbox_prefix("voice_agent").unwrap(), "_INBOX.voice_agent");
+        for bad in ["", "a.b", "a b", "*", ">", "a>"] {
+            assert!(inbox_prefix(bad).is_err(), "{bad:?} must be rejected");
+        }
+    }
 
     // ---------------------------------------------------------- Phase 2D: turn-scoped audio.resume
 

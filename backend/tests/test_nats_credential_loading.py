@@ -54,6 +54,8 @@ async def test_connect_adds_credentials_when_both_env_vars_are_set(monkeypatch):
     _, kwargs = mock_connect.await_args
     assert kwargs["user"] == "vision_agent"
     assert kwargs["password"] == "changeme_vision_agent"
+    # F-020: replies land under the identity's own inbox prefix.
+    assert kwargs["inbox_prefix"] == "_INBOX.vision_agent"
     agent._bootstrap_mesh.assert_not_awaited()
 
 
@@ -127,3 +129,4 @@ async def test_signaling_uses_credentials_when_configured(monkeypatch):
     _, kwargs = mock_connect.await_args
     assert kwargs["user"] == "signaling"
     assert kwargs["password"] == "changeme_signaling"
+    assert kwargs["inbox_prefix"] == "_INBOX.signaling"
