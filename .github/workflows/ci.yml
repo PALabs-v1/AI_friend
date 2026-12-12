@@ -80,6 +80,9 @@ jobs:
   backend-test:
     needs: [lint]
     runs-on: ubuntu-latest
+    # Backstop for a hang the per-test limit in backend/pytest.ini can't
+    # interrupt (one stuck outside Python code). A normal run takes 15-25 min.
+    timeout-minutes: 45
     steps:
     - uses: actions/checkout@v4
       with:

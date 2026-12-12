@@ -6,6 +6,9 @@ pytest<9.2
 pytest-asyncio
 pytest-cov
 pytest-benchmark
+# Fails a test that runs past the per-test limit in pytest.ini instead of
+# letting a frozen test hold the CI job for hours (Dec 11: one ran ~6h).
+pytest-timeout==2.4.0
 hypothesis==6.168.1
 mutmut==3.7.0
 ruff==0.16.1
