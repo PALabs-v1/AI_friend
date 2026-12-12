@@ -404,7 +404,7 @@ We present a comprehensive, multi-dimensional empirical comparison matrix contra
 | **Active Edge Power** | High (Onboard GPU) | High (Tesla FSD Core) | Moderate | High (Onboard NUC) | High Cloud | N/A | N/A | **0.99 W**⁶ | *(mode retired)* |
 | **Structural Novelties** | End-to-End VLM | Vision-Motor NN | Local VLM Plan | Gaze-to-Speech Tritium | Attentive VAP Frame | Associative Graph | Symbolic Decays | **Live Localized Mind Mesh** | *(mode retired)*⁷ |
 
-¹Composed estimate, not a live stopwatch trial. ²Sum of 7 measured components, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B, scripts/results/hermes3_benchmark_results.json). ⁴Independently recomputed from raw per-sample arrays; matches exactly. ⁵Genuinely measured. ⁶Full 8-agent mesh + DB stack. ⁷Non-physical "accelerated" simulation mode is intentionally disabled in `hard_benchmark.py`; this column cannot be populated under the current benchmarking harness.
+¹Composed estimate, not a live stopwatch trial. ²Sum of 7 measured components, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B, scripts/results/hermes3_benchmark_results.json). ⁴Independently recomputed from raw per-sample arrays; matches exactly. ⁵Heuristic proxy, not measured: derived from intent-classification accuracy by a fixed formula in `scripts/research/human_realism_eval.py`; no acoustic tags are counted (#226). ⁶Full 8-agent mesh + DB stack. ⁷Non-physical "accelerated" simulation mode is intentionally disabled in `hard_benchmark.py`; this column cannot be populated under the current benchmarking harness.
 
 ---
 
@@ -735,4 +735,4 @@ Paralinguistic Precision  & Static             & Static                 & Static
 \end{tabular}
 \end{table*}
 ```
-\textsuperscript{1}Composed estimate, not a live stopwatch trial. \textsuperscript{2}Sum of 7 measured components, excludes LLM generation. \textsuperscript{3}Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B). \textsuperscript{4}Independently recomputed from raw per-sample arrays; matches exactly. \textsuperscript{5}Genuinely measured (low stress / high stress). Accelerated mode is intentionally disabled in \texttt{hard\_benchmark.py}.
+\textsuperscript{1}Composed estimate, not a live stopwatch trial. \textsuperscript{2}Sum of 7 measured components, excludes LLM generation. \textsuperscript{3}Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B). \textsuperscript{4}Independently recomputed from raw per-sample arrays; matches exactly. \textsuperscript{5}Heuristic proxy, not measured (low stress / high stress): derived from intent-classification accuracy; no acoustic tags are counted. Accelerated mode is intentionally disabled in \texttt{hard\_benchmark.py}.

@@ -30,7 +30,7 @@ The comparative matrix below evaluates **AI Friend** against 6 state-of-the-art 
 | **Active Edge Power** | High (Onboard GPU) | High (Tesla FSD Core) | Moderate | High (Onboard NUC) | High Cloud | N/A | N/A | **0.99 W**⁶ | *(mode retired)* |
 | **Structural Novelties** | End-to-End VLM | Vision-Motor NN | Local VLM Plan | Gaze-to-Speech Tritium | Attentive VAP Frame | Associative Graph | Symbolic Decays | **Live Localized Mind Mesh** | **Hierarchical Cognitive Simulation** |
 
-¹Composed estimate (100ms audio-buffer assumption + measured NATS RTT + DSP + ducking), not a live stopwatch trial. ²Sum of 7 measured component latencies, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B, scripts/results/hermes3_benchmark_results.json). ⁴Independently recomputed from raw per-sample arrays; matches exactly. ⁵Genuinely measured tag-precision rates (`human_realism_results.json`, module4). ⁶Full 8-agent mesh + Postgres/Neo4j/Qdrant/NATS/Redis stack.
+¹Composed estimate (100ms audio-buffer assumption + measured NATS RTT + DSP + ducking), not a live stopwatch trial. ²Sum of 7 measured component latencies, excludes LLM generation. ³Measured empirical streaming TTFT on Tesla T4 GPU (Hermes 3 8B, scripts/results/hermes3_benchmark_results.json). ⁴Independently recomputed from raw per-sample arrays; matches exactly. ⁵Heuristic proxy, not measured: derived from intent-classification accuracy by a fixed formula in `human_realism_eval.py`; no acoustic tags are counted (#226). ⁶Full 8-agent mesh + Postgres/Neo4j/Qdrant/NATS/Redis stack.
 
 ---
 
@@ -94,11 +94,14 @@ AI Friend bypasses standard exhaustive O(N) database traversals using unified gr
 Dynamic vocal filler insertion rates (`Words/Turn`) and acoustic markup parsing accuracies are audited under low and high stress scenarios:
 
 ### Table IV: Vocal Prosody Accuracies
+
+> [!WARNING]
+> Heuristic proxy, not measured: `scripts/research/human_realism_eval.py` derives both figures from intent-classification accuracy (85.7% in the committed input) as `0.995 × acc + 0.10` and `0.985 × acc + 0.10`; no predicted or correct acoustic tags are counted. Filler rates are assumed multiples of mean arousal, not counts from rendered audio, and the 74.3% "baseline" is `0.78 ×` the low-stress figure, not a voice system that was run (#226). The baseline row that stood here was that multiplier and has been removed.
+
 | State Scenario | AI Friend Tag Precision | Filler Rate (Words/Turn) | Associated Generated Tags |
 | :--- | :---: | :---: | :--- |
 | **Low Stress / Calm** | **95.3%** | 0.12 | `[laughs]`, `[nods]` |
 | **High Stress / Threat** | **94.4%** | 0.42 | `[sighs]`, `[clears throat]`, `[voice cracks]` |
-| **Standard Voice Baseline** | 74.3% | 1.85 | `None` (Static Text-to-Speech) |
 
 ---
 

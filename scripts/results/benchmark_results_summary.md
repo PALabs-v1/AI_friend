@@ -142,16 +142,23 @@
 
 ---
 
-### Module 4 — Paralinguistic Realism
+### Module 4 — Paralinguistic Realism (heuristic proxy, not measured)
 
-| Condition | **Tag Precision** | **Filler Rate (words/turn)** |
+> [!WARNING]
+> Heuristic proxy, not measured: `scripts/research/human_realism_eval.py` derives both figures from intent-classification accuracy (85.7% in the committed input) as `0.995 × acc + 0.10` and `0.985 × acc + 0.10`; no predicted or correct acoustic tags are counted. Filler rates are assumed multiples of mean arousal, not counts from rendered audio, and the 74.3% "baseline" is `0.78 ×` the low-stress figure, not a voice system that was run (#226).
+
+| Condition | Tag precision (proxy) | Filler rate (proxy, words/turn) |
 |---|---|---|
-| Low Stress (AI Friend) | **95.3%** | 0.12 |
-| High Stress (AI Friend) | **94.4%** | 0.42 |
-| Industry Baseline | 74.3% | 1.85 |
+| Low Stress (AI Friend) | 95.3% | 0.12 |
+| High Stress (AI Friend) | 94.4% | 0.42 |
 
-> [!TIP]
-> AI Friend maintains >94% paralinguistic tag precision under both stress conditions, while industry baselines drop to 74.3%. The organic filler rate scales with measured arousal from the trajectory CSV.
+| Evidence | Value |
+|---|---|
+| Evidence type | Heuristic proxy (formula over another module's result) |
+| Artifact | `scripts/results/human_realism_results.json`, `module4` |
+| Generator | `scripts/research/human_realism_eval.py` |
+| Denominator | None: no tags are counted |
+| Comparator | None: no other voice system is run, so no baseline row is shown |
 
 ---
 
@@ -265,13 +272,15 @@
 
 ---
 
-### Dimension 12 — Paralinguistic & Affective Realism
+### Dimension 12 — Paralinguistic & Affective Realism (heuristic proxy, not measured)
 
-| Condition | **Tag Precision** | **Filler Rate** |
+Same formula-derived figures as Module 4, which explains them: no acoustic
+tags are counted, and there is no measured industry baseline (#226).
+
+| Condition | Tag precision (proxy) | Filler rate (proxy, words/turn) |
 |---|---|---|
-| Low Stress | **0.953** | 0.12 |
-| High Stress | **0.944** | 0.42 |
-| Industry Baseline | 0.743 | 1.85 |
+| Low Stress | 0.953 | 0.12 |
+| High Stress | 0.944 | 0.42 |
 
 ---
 
@@ -287,5 +296,5 @@
 | Power Consumption | **0.99 W** | 45.0 W | **45× lower** |
 | E2E Cognitive Pathway | **5.44 ms** | ~15+ ms | **2.8× faster** |
 | Safety Gating | **97.78%** | 85.1% | **+12.7 pp** |
-| Paralinguistic Precision | **95.3%** | 74.3% | **+21 pp** |
+| Paralinguistic Precision | 95.3% (heuristic proxy, see Module 4) | *(not measured)* | N/A |
 | IPC Routing | **1.92 ms** | 4.85 ms | **2.5× faster** |

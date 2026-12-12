@@ -16,17 +16,12 @@ COPY Cargo.toml ./Cargo.toml
 COPY Cargo.lock ./Cargo.lock
 COPY crates ./crates
 
-# Build both Rust agents. Contrary to an earlier assumption, there is NO
-# libonnxruntime.so filename collision between them:
-#   * ort (voice-agent), default features, STATICALLY links the ONNX Runtime core
-#     into the binary. It emits no libonnxruntime.so at all — only optional GPU
-#     execution-provider plugins (libonnxruntime_providers_*.so) which a CPU-only
-#     deployment never loads. `ldd voice-agent` shows no onnxruntime dependency.
-#   * sherpa-onnx (stt-agent) ships its OWN dynamic libonnxruntime.so plus
-#     libsherpa-onnx-c-api.so / -cxx-api.so, all under target/release.
-# Because voice-agent has no libonnxruntime.so NEEDED entry, sherpa's copy on the
-# global loader path cannot shadow anything for it. So a single combined build is
-# safe and only sherpa's three libraries need staging.
+# Build both Rust agents in one step. Only stt-agent links ONNX Runtime:
+# sherpa-onnx ships its own dynamic libonnxruntime.so plus
+# libsherpa-onnx-c-api.so / -cxx-api.so under target/release. voice-agent has
+# no ONNX dependency (it synthesizes over HTTP from GPT-SoVITS), so there is
+# nothing for sherpa's libraries to collide with, and only sherpa's three
+# libraries need staging.
 RUN cargo build --release --package voice-agent --package stt-agent
 
 # Stage sherpa-onnx's runtime libraries. `cp -L` materialises symlink names as real

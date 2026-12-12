@@ -48,7 +48,7 @@ Core design principles:
 > a historical ledger and are intentionally not rewritten — where they describe
 > Python voice/STT layers, they record a design that has since been superseded.
 
-Current layout (verified against `docker-compose.prod.yml`, 2026-07-16):
+Current layout (verified against `docker-compose.prod.yml` and the crate manifests, 2026-12-11):
 
 **Python agents (`backend/app/agents/`, built from `backend/Dockerfile` target `slim`)**
 
@@ -60,9 +60,12 @@ Current layout (verified against `docker-compose.prod.yml`, 2026-07-16):
 
 **Rust agents (`backend/crates/`, built from `backend/Dockerfile.rust`)**
 
-- **`voice-agent`**: signal rendering (ONNX/`ort` local TTS, SoVITS fallback, prosody, OLA
-  crossfade, reverb DSP). Launched as the `voice-agent` binary, **not** `python -m`.
-- **`stt-agent`**: perception / transcription. Launched as the `stt-agent` binary.
+- **`voice-agent`**: signal rendering. Synthesizes over HTTP from a GPT-SoVITS server
+  (`SOVITS_URL`, default `http://127.0.0.1:9871`), then applies prosody, OLA crossfade and
+  reverb DSP. It has no ONNX/`ort` dependency. Launched as the `voice-agent` binary,
+  **not** `python -m`.
+- **`stt-agent`**: perception / transcription with `whisper-rs` and `sherpa-onnx`.
+  Launched as the `stt-agent` binary.
 - **`contracts`**, **`cognitive-rust`**: shared signal contracts and the PyO3 cognitive
   hot-path extension (ACT-R scoring, fatigue).
 
@@ -72,16 +75,16 @@ Current layout (verified against `docker-compose.prod.yml`, 2026-07-16):
   `CognitivePipeline`, identity, appraisal/reappraisal, decision, action, reflection.
 - **State Layer (`app/state/`)**: the "Shared Kernel" — `AgentState`/`StateService`,
   `MemoryStore` (pgvector/Qdrant/SQLite), conversation history, Neo4j `GraphDB`.
-- **Vision (`app/vision/`)**: present in-tree but **commented out** in
-  `docker-compose.prod.yml`; treat as experimental/not deployed.
+- **Vision (`app/vision/`)**: `vision_agent` is defined in `docker-compose.prod.yml`
+  under the opt-in `vision` profile (`--profile vision`); it does not start by default.
 - **Mesh**: NATS JetStream subjects remain the only cross-layer integration point.
 
 **Vestigial — do not add code here**
 
-- `app/voice/` and `app/stt/` contain only `__init__.py`. The Python `VoiceAgent`,
-  `STTAgent`, `AudioNormalizer`, `AudioCache`, `prosody.py`, `playback.py`, and
-  `resilience.py` were superseded by the Rust crates and now live only under
-  `_archive/python_agents/` for reference.
+- `app/voice/` holds only `__init__.py` and `compiler.py` (persona voice compilation).
+  The Python `VoiceAgent`, `STTAgent`, `AudioNormalizer`, `AudioCache`, `prosody.py`,
+  `playback.py` and `resilience.py` were superseded by the Rust crates and removed;
+  there is no `app/stt/` package and no `_archive/python_agents/` directory.
 
 ## Recent Review Findings
 
@@ -17200,3 +17203,40 @@ timeout and crash-looped. `_ensure_nats_streams` now provisions only when
 brain_agent` (brain credentials, brain not yet started) and now runs that
 service; a static test pins every `setup_nats_streams.py` invocation to the
 provisioner.
+
+### 2026-10-28 -- Brain V3 frozen; Brain V4 design cycle opens
+
+Brain V3 work was frozen and recorded, not deleted (`docs/brain-v4/DECISION_LOG.md`
+D-010): PR #218 stays open, the W3 trust builds stay uncommitted in their
+worktrees, and the W1 GPU run stays owed. The V4 architecture-first design
+cycle replaced long benchmark and training runs as the default activity
+(D-009). State, slices and decisions now live under `docs/brain-v4/`;
+`docs/brain-v4/PROJECT_STATE.md` is the source of truth for where the cycle
+stands.
+
+### 2026-10-28 to 2026-12-03 -- Brain V4 slices land behind flags
+
+Slices 0, 1, 6 and 14 (Wave A), 2a and 13 (Wave B), and 4, 4b, 5 and 10a
+(Wave C) landed, each new behavior behind a default-off flag. A flag-off
+implementation is not an acceptance pass: most model-backed measures are
+unrun, and the slice 4 baseline was not measurable at the tier it ran on
+(D-098). CI was repaired on `main` on 2026-12-01. The per-slice record is
+the table in `docs/brain-v4/PROJECT_STATE.md` and `docs/brain-v4/SLICE_STATUS.md`.
+
+### 2026-12-06 -- Mind-on-a-Chip target architecture locked (D-107)
+
+Aniket locked the Mind-on-a-Chip target specification (D-107), recorded as
+parent issues #230 to #262 with decision records #263 to #295. It is a target,
+not the running system: nothing in the Architecture Snapshot above changes
+until a Phase A slice lands. Follow-up review issues #296 to #316 track
+defects and drift found against the current code.
+
+### 2026-12-11 -- Architecture Snapshot corrected (#305)
+
+The snapshot claimed `voice-agent` used ONNX through `ort` (it has never
+depended on `ort`; it synthesizes over GPT-SoVITS HTTP), described the deleted
+`app/stt/` and `_archive/python_agents/` as present, and called `vision_agent`
+commented out when it runs under the `vision` compose profile. All corrected,
+with the matching `backend/Dockerfile.rust` comment. `backend/tests/test_doc_drift.py`
+now checks the snapshot's paths in both directions and its crate dependency
+claims against each crate's `Cargo.toml`.
