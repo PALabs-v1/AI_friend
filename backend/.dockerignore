@@ -64,3 +64,27 @@ chroma_db/
 .cache/
 .huggingface/
 .pytest_cache/
+
+# #310: local build output and state that `COPY . .` used to bake into the
+# slim/full images. target/ is the Cargo build dir (gigabytes locally; the
+# Rust image builds its own in the builder stage). evals/ is never imported
+# by app/ or main.py.
+target/
+# `**/` so SQLite state below a subdirectory (a local data/ dir, say) is
+# excluded too: a bare `*.db` matches the context root only.
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+.mypy_cache/
+.ruff_cache/
+.benchmarks/
+evals/
+notebooks/

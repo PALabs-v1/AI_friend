@@ -9,7 +9,7 @@ repos:
 
   # Must match backend/requirements-dev.txt's ruff pin, which is what CI runs.
   # A different version here lints and formats differently from CI
-  # (backend/ruff.toml documents the 0.15 -> 0.16 rule changes).
+  # (the root ruff.toml documents the 0.15 -> 0.16 rule changes).
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.1
     hooks:

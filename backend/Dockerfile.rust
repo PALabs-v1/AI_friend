@@ -3,7 +3,7 @@ FROM rust:1-trixie AS builder
 # python3/dev headers are required by pyo3 (used in the workspace Cargo structure).
 # cmake + clang/libclang are required by whisper-rs, which compiles whisper.cpp
 # from source and generates its FFI bindings with bindgen.
-RUN apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-dev \
     cmake \
@@ -49,7 +49,7 @@ FROM debian:trixie-slim AS runtime
 # `/output/...`, never `/app/output/...` where the compose volume is mounted.
 WORKDIR /app
 
-RUN apt-get -o Acquire::Check-Valid-Until=false update \
+RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
@@ -81,6 +81,10 @@ RUN ldconfig
 # models/sensevoice is the mountpoint for the host-provisioned SenseVoice model
 # (backend/scripts/bootstrap/provision_models.py); it is bind-mounted read-only by
 # docker-compose, so ownership only matters for the empty-dir fallback case.
-RUN install -d -o nobody -g nogroup /app/models /app/models/whisper /app/models/sensevoice
+#
+# /app/output is voice-agent's vocalization dir (#310). Compose bind-mounts
+# ./backend/voice_samples over it, where host ownership applies; creating it
+# here keeps the unmounted case readable and writable by `nobody` too.
+RUN install -d -o nobody -g nogroup /app/models /app/models/whisper /app/models/sensevoice /app/output
 
 USER nobody:nogroup
