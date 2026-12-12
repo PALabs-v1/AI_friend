@@ -2,13 +2,24 @@
 Unit Tests for Subconscious Memory Consolidation & ACT-R Offline Fallbacks.
 """
 
+import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.agents import subconscious_agent as subconscious_module
 from app.agents.subconscious_agent import SubconsciousAgent
-from app.cognitive.learning import ReflectionService
+from app.cognitive.learning import (
+    EPISODIC_CANCELLED,
+    EPISODIC_FAILED,
+    EPISODIC_SAVED,
+    EPISODIC_SKIPPED,
+    EpisodicWriteResult,
+    ReflectionService,
+    await_episodic_result,
+    consolidation_key_for,
+)
 from app.config import Config
 from app.state.conversation_store import ConversationHistoryStore
 from app.state.memory_store import MemoryStore
@@ -332,3 +343,303 @@ async def test_consecutive_user_messages_are_never_attributed_to_the_wrong_speak
     assert by_id["1"]["response"] == ""
     assert by_id["2"]["response"] == ""
     assert by_id["3"]["response"] == "Got it, on all three!"
+
+
+# ---------------------------------------------------------------------------
+# #223: acknowledge consolidation only after the episodic summary is saved
+# ---------------------------------------------------------------------------
+
+_ROWS = [
+    # DESC order, as get_recent_unconsolidated_episodes returns them.
+    {"id": "m4", "role": "assistant", "content": "Good luck on Friday!"},
+    {"id": "m3", "role": "user", "content": "my exam is on Friday"},
+    {"id": "m2", "role": "assistant", "content": "Tea is lovely."},
+    {"id": "m1", "role": "user", "content": "I had tea this morning"},
+]
+
+
+class _FakeLLM:
+    """Answers the fact and persona prompts with empty JSON and the
+    episodic summary prompt with `summary` (or raises it)."""
+
+    def __init__(self, summary="We talked about tea and Friday's exam."):
+        self.summary = summary
+        self.summary_calls = 0
+
+    async def generate(self, prompt, **_kwargs):
+        if "Consolidate the following" in prompt:
+            self.summary_calls += 1
+            if isinstance(self.summary, BaseException):
+                raise self.summary
+            return self.summary
+        return "[]" if "Extract" in prompt else "{}"
+
+
+class _FakeEpisodicStore:
+    """add_memory / find_memory_by_consolidation_key boundary."""
+
+    def __init__(self, write_result=True, write_exc=None, lookup_exc=None):
+        self.write_result = write_result
+        self.write_exc = write_exc
+        self.lookup_exc = lookup_exc
+        self.saved: dict[str, str] = {}
+        self.add_calls: list[dict] = []
+
+    async def add_memory(self, **kwargs):
+        self.add_calls.append(kwargs)
+        if self.write_exc is not None:
+            raise self.write_exc
+        if self.write_result:
+            key = kwargs["metadata"]["consolidation_key"]
+            self.saved[key] = f"mem-{len(self.saved) + 1}"
+        return self.write_result
+
+    async def find_memory_by_consolidation_key(self, key):
+        if self.lookup_exc is not None:
+            raise self.lookup_exc
+        return self.saved.get(key)
+
+
+def _make_message_store(mark_results=(True,)):
+    store = MagicMock()
+    store.get_recent_unconsolidated_episodes = AsyncMock(return_value=list(_ROWS))
+    store.mark_episodes_consolidated = AsyncMock(side_effect=list(mark_results))
+    store.apply_actr_decay = AsyncMock()
+    store.prune_expired_visual_screen_traces = AsyncMock()
+    return store
+
+
+def _make_agent(message_store, llm, episodic_store, graph_db):
+    reflection = ReflectionService(
+        llm_service=llm, graph_store=graph_db, pg_vector=episodic_store
+    )
+    reflection.graph.decay_relationships = AsyncMock()
+    agent = SubconsciousAgent(
+        memory_store=message_store,
+        reflection_service=reflection,
+        graph_db=graph_db,
+    )
+    return agent
+
+
+@pytest.mark.parametrize(
+    ("llm_summary", "store_kwargs", "expected_reason"),
+    [
+        ("A fine summary.", {"write_result": False}, "write_returned_false"),
+        ("A fine summary.", {"write_exc": OSError("disk full")}, "error:OSError"),
+        ("   ", {}, "blank_summary"),
+        (
+            "A fine summary.",
+            {"lookup_exc": OSError("db down")},
+            "error:OSError",
+        ),
+    ],
+    ids=["false-write", "raised-io", "blank-summary", "lookup-failure"],
+)
+@pytest.mark.asyncio
+async def test_failed_episodic_write_leaves_rows_retryable(
+    mock_graph_db, llm_summary, store_kwargs, expected_reason
+):
+    message_store = _make_message_store()
+    episodic = _FakeEpisodicStore(**store_kwargs)
+    agent = _make_agent(message_store, _FakeLLM(llm_summary), episodic, mock_graph_db)
+
+    reflection_episodes = None
+    real_trigger = agent.reflection_service.trigger_reflection
+
+    async def spy_trigger(episodes):
+        nonlocal reflection_episodes
+        reflection_episodes = episodes
+        return await real_trigger(episodes)
+
+    agent.reflection_service.trigger_reflection = spy_trigger
+    await agent._run_consolidation_pass()
+
+    message_store.mark_episodes_consolidated.assert_not_awaited()
+    message_store.apply_actr_decay.assert_not_awaited()
+    # Screen-trace expiry is independent of the episodic outcome.
+    message_store.prune_expired_visual_screen_traces.assert_awaited_once()
+
+    result = await agent.reflection_service._consolidate(reflection_episodes)
+    assert result.status == EPISODIC_FAILED
+    assert result.reason == expected_reason
+
+
+@pytest.mark.asyncio
+async def test_saved_summary_marks_and_decays_its_rows_once(mock_graph_db):
+    message_store = _make_message_store()
+    episodic = _FakeEpisodicStore()
+    agent = _make_agent(message_store, _FakeLLM(), episodic, mock_graph_db)
+
+    await agent._run_consolidation_pass()
+
+    assert len(episodic.add_calls) == 1
+    metadata = episodic.add_calls[0]["metadata"]
+    assert sorted(metadata["source_ids"]) == ["m1", "m2", "m3", "m4"]
+    assert metadata["consolidation_key"] == consolidation_key_for(
+        ["m1", "m2", "m3", "m4"]
+    )
+    (marked,), _ = message_store.mark_episodes_consolidated.call_args
+    assert sorted(marked) == ["m1", "m2", "m3", "m4"]
+    (decayed,), _ = message_store.apply_actr_decay.call_args
+    assert sorted(decayed) == ["I had tea this morning", "my exam is on Friday"]
+    message_store.prune_expired_visual_screen_traces.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_retry_after_save_but_before_ack_does_not_duplicate(mock_graph_db):
+    """The summary is saved but marking the rows fails. The next pass finds
+    the earlier summary by its key: no second summary, and decay runs once,
+    only after a mark that succeeded."""
+    message_store = _make_message_store(mark_results=(False, True))
+    episodic = _FakeEpisodicStore()
+    llm = _FakeLLM()
+    agent = _make_agent(message_store, llm, episodic, mock_graph_db)
+
+    await agent._run_consolidation_pass()
+    message_store.apply_actr_decay.assert_not_awaited()
+
+    await agent._run_consolidation_pass()
+
+    assert len(episodic.add_calls) == 1
+    assert len(episodic.saved) == 1
+    assert message_store.mark_episodes_consolidated.await_count == 2
+    message_store.apply_actr_decay.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_cancelled_reflection_acknowledges_nothing(mock_graph_db):
+    message_store = _make_message_store()
+    agent = _make_agent(message_store, _FakeLLM(), _FakeEpisodicStore(), mock_graph_db)
+
+    async def never_finishes():
+        await asyncio.Event().wait()
+
+    async def cancelled_trigger(_episodes):
+        task = asyncio.create_task(never_finishes())
+        await asyncio.sleep(0)
+        task.cancel()
+        return task
+
+    agent.reflection_service.trigger_reflection = cancelled_trigger
+    await agent._run_consolidation_pass()
+
+    message_store.mark_episodes_consolidated.assert_not_awaited()
+    message_store.apply_actr_decay.assert_not_awaited()
+    message_store.prune_expired_visual_screen_traces.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_await_episodic_result_maps_outcomes():
+    async def cancelled():
+        await asyncio.Event().wait()
+
+    task = asyncio.create_task(cancelled())
+    await asyncio.sleep(0)
+    task.cancel()
+    assert (await await_episodic_result(task)).status == EPISODIC_CANCELLED
+
+    done: asyncio.Future = asyncio.get_running_loop().create_future()
+    done.set_result(None)  # throttled or disabled reflection
+    assert (await await_episodic_result(done)).status == EPISODIC_SKIPPED
+    assert (await await_episodic_result(None)).status == EPISODIC_SKIPPED
+
+
+@pytest.mark.asyncio
+async def test_ranking_that_keeps_some_rows_reports_them_separately(
+    mock_graph_db,
+):
+    """The saliency ranking can leave rows out of the summary. The result
+    names represented and skipped rows separately, and the agent marks the
+    skipped ones only under its explicit policy."""
+    llm = _FakeLLM()
+    episodic = _FakeEpisodicStore()
+    reflection = ReflectionService(
+        llm_service=llm, graph_store=mock_graph_db, pg_vector=episodic
+    )
+    reflection.graph.decay_relationships = AsyncMock()
+    calm = {"V": 0.0, "Ar": 0.0, "D": 0.5, "cortisol": 0.0}
+    salient = {"V": 0.0, "Ar": 1.0, "D": 0.5, "cortisol": 1.0}
+    result = await reflection._consolidate(
+        [
+            {
+                "id": "m1",
+                "source_ids": ["m1", "m2"],
+                "content": "a",
+                "emotion_vector": calm,
+            },
+            {
+                "id": "m3",
+                "source_ids": ["m3", "m4"],
+                "content": "b",
+                "emotion_vector": salient,
+            },
+        ]
+    )
+    assert result.status == EPISODIC_SAVED
+    assert sorted(result.source_ids) == ["m3", "m4"]
+    assert sorted(result.skipped_ids) == ["m1", "m2"]
+    assert episodic.add_calls[0]["metadata"]["source_ids"] == ["m3", "m4"]
+
+    for policy, expected in ((True, ["m1", "m2", "m3", "m4"]), (False, ["m3", "m4"])):
+        message_store = _make_message_store()
+        agent = SubconsciousAgent(
+            memory_store=message_store,
+            reflection_service=reflection,
+            graph_db=mock_graph_db,
+        )
+        original = subconscious_module.ACK_SALIENCY_SKIPPED_ROWS
+        subconscious_module.ACK_SALIENCY_SKIPPED_ROWS = policy
+        try:
+            await agent._acknowledge_consolidation(list(_ROWS), result)
+        finally:
+            subconscious_module.ACK_SALIENCY_SKIPPED_ROWS = original
+        (marked,), _ = message_store.mark_episodes_consolidated.call_args
+        assert sorted(marked) == expected
+
+
+@pytest.mark.asyncio
+async def test_skipped_episodic_write_is_not_acknowledged(mock_graph_db):
+    message_store = _make_message_store()
+    agent = SubconsciousAgent(
+        memory_store=message_store,
+        reflection_service=MagicMock(),
+        graph_db=mock_graph_db,
+    )
+    await agent._acknowledge_consolidation(
+        list(_ROWS),
+        EpisodicWriteResult(
+            EPISODIC_SKIPPED, source_ids=("m1", "m2"), reason="no_episodic_store"
+        ),
+    )
+    message_store.mark_episodes_consolidated.assert_not_awaited()
+    message_store.apply_actr_decay.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_store_finds_summary_by_consolidation_key(mock_graph_db):
+    store = ConversationHistoryStore()
+    await store.initialize()
+    mem_store = MemoryStore(pool=store.pool, graph_db=mock_graph_db)
+    try:
+        async with store.pool.acquire() as conn:
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS memories "
+                "(id TEXT PRIMARY KEY, content TEXT, metadata TEXT)"
+            )
+            await conn.execute(
+                "INSERT INTO memories (id, content, metadata) VALUES (?, ?, ?)",
+                "mem-1",
+                "We talked.",
+                '{"consolidation_key": "episodic:v1:abc", "episode_count": 2}',
+            )
+        assert (
+            await mem_store.find_memory_by_consolidation_key("episodic:v1:abc")
+            == "mem-1"
+        )
+        assert (
+            await mem_store.find_memory_by_consolidation_key("episodic:v1:zzz") is None
+        )
+    finally:
+        await mem_store.close()
+        await store.close()
