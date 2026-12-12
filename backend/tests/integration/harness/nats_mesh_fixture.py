@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-import orjson
+from app.utils import json_codec
 
 # ── Event ledger entry ───────────────────────────────────────────────
 
@@ -80,7 +80,7 @@ class NatsMeshHarness:
                     if isinstance(data, (bytes, bytearray)):
                         # Try JSON first — inject() serializes dicts to bytes.
                         try:
-                            parsed = orjson.loads(data)
+                            parsed = json_codec.loads(data)
                         except Exception:
                             parsed = data  # Genuine binary (PCM audio).
                     elif isinstance(data, str):
@@ -152,7 +152,7 @@ class NatsMeshHarness:
 
     async def inject(self, subject: str, data: dict[str, Any]) -> None:
         """Publish a JSON message onto the mock mesh."""
-        payload = orjson.dumps(data)
+        payload = json_codec.dumps(data)
         await self.js.publish(subject, payload)
 
     async def inject_binary(
