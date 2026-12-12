@@ -65,6 +65,26 @@ def chunks_of(data: bytes, limit: int | None = None) -> list[Chunk]:
     return [Chunk(i, total, f, e, b) for i, (f, e, b) in enumerate(pieces)]
 
 
+def _delivered_text(chunks: list[Chunk], wanted: set[int]) -> str:
+    """The text of the handed-out chunks, as the reviewer saw it.
+
+    Chunks keep their own line endings, so adjacent chunks join with nothing
+    in between; joining with "\n" (#311) doubled the newline at every chunk
+    boundary, so evidence quoted across one never matched. A gap between
+    non-adjacent chunks gets one newline, so text can't fuse across it.
+    """
+    out = bytearray()
+    prev = None
+    for c in chunks:
+        if c.idx not in wanted:
+            continue
+        if prev is not None and c.idx != prev + 1:
+            out += b"\n"
+        out += c.data
+        prev = c.idx
+    return out.decode("utf-8", "replace")
+
+
 def _expire(conn: sqlite3.Connection, ttl_min: int) -> int:
     cutoff = (datetime.now(UTC) - timedelta(minutes=ttl_min)).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
@@ -280,9 +300,7 @@ def _ack_file(
     if note.get("sha256") and note["sha256"] != sha:
         return _reject("note sha256 does not match the delivered content")
     wanted = {r["chunk_idx"] for r in items}
-    delivered = b"\n".join(c.data for c in chunks_of(data) if c.idx in wanted).decode(
-        "utf-8", "replace"
-    )
+    delivered = _delivered_text(chunks_of(data), wanted)
     evidence = [
         t for t in dict.fromkeys(note.get("evidence") or []) if isinstance(t, str)
     ]

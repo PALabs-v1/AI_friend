@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from .schema import Annotation, Probe, ProbeAnswer, Turn
+from .schema import Annotation, Claim, Probe, ProbeAnswer, Turn
 
 # Each label must read correctly after both "my" and "<Name>'s", because a
 # fact probe names whose fact it is. `stance` is deliberately absent (a view
@@ -180,6 +180,45 @@ def _claim_index(annotations: list[Annotation], turns: list, before: datetime):
         for eid in ann.event_ids:
             event_turns[eid].append((turn, ann))
     return claims, event_turns
+
+
+def _truth_as_of(sim, claims, wrong: Claim, said_at: datetime, before: datetime):
+    """The truthful mention a misstatement contradicts, valid when it was said.
+
+    A misstatement's claim names the true assertion it gets wrong
+    (``assertion_id``), so the truth is that assertion's value; a slot that
+    changed value (a new job, a move) also has older, already-superseded
+    values, and comparing against the earliest mention could pick one of
+    those (#311). Only truthful mentions of the slot carrying the true value
+    count. Without an ``assertion_id``, the value current at ``said_at`` (the
+    latest truthful mention by then) stands in. Among mentions told before
+    ``before``, the latest by ``said_at`` wins, else the earliest after it.
+    Returns ``(turn, ann, claim)`` or ``None``.
+    """
+    rows = [
+        (t, a, cc)
+        for (entity, attr, _aid), slot_rows in claims.items()
+        if entity == wrong.entity and attr == wrong.attribute
+        for t, a, cc in slot_rows
+        if cc.truthful and cc.value != wrong.value and t.t < before
+    ]
+    if not rows:
+        return None
+    told = [r for r in rows if r[0].t <= said_at]
+    if wrong.assertion_id is not None:
+        true_value = sim.timeline.get(wrong.assertion_id).value
+    elif told:
+        true_value = max(told, key=lambda r: r[0].t)[2].value
+    else:
+        true_value = None
+    if true_value is not None:
+        rows = [r for r in rows if r[2].value == true_value]
+        told = [r for r in told if r[2].value == true_value]
+    if not rows:
+        return None
+    if told:
+        return max(told, key=lambda r: r[0].t)
+    return min(rows, key=lambda r: r[0].t)
 
 
 def _choose(bank, sim, family: str, rng, avoid: set[str], **values):
@@ -709,22 +748,21 @@ def _build_checkpoint(sim, turns, annotations, at, *, final, rng, used):
     # Surface only unresolved mistakes; truth is the slot projection at the original time.
     false_claims = []
     corrections = {a.corrects_turn for a in annotations if a.corrects_turn}
+    # Look turns up by id (#311): ids need not be contiguous from t1, so the
+    # old `turns[int(turn_id[1:]) - 1]` could read the wrong turn or raise.
+    turn_by_id = {t.turn_id: t for t in turns}
     for ann in annotations:
+        said = turn_by_id.get(ann.turn_id)
         if (
             ann.misstatement
             and ann.turn_id not in corrections
-            and turns[int(ann.turn_id[1:]) - 1].t < at
+            and said is not None
+            and said.t < at
         ):
-            false_claims.extend((ann, c) for c in ann.claims if not c.truthful)
+            false_claims.extend((ann, said, c) for c in ann.claims if not c.truthful)
     conflicts = []
-    for ann, c in false_claims:
-        truthful = [
-            (t, a, cc)
-            for (e, attr, aid), rows in claims.items()
-            if e == c.entity and attr == c.attribute
-            for t, a, cc in rows
-            if cc.truthful and cc.value != c.value and t.t < at
-        ]
+    for ann, said, c in false_claims:
+        truthful = _truth_as_of(sim, claims, c, said.t, at)
         if truthful:
             conflicts.append((ann, c, truthful))
     rng.shuffle(conflicts)
@@ -733,7 +771,7 @@ def _build_checkpoint(sim, turns, annotations, at, *, final, rng, used):
         what = _fact(sim, c.entity, c.attribute)
         if not what:
             continue
-        tr, _, tc = truthful[0]
+        tr, _, tc = truthful
         key = (ann.turn_id, tc.assertion_id)
         if key in seen_conflicts:
             continue
