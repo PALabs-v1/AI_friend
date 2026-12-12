@@ -38,7 +38,10 @@ except ImportError:
 # lands at backend/, matching where models/whisper and models/sensevoice
 # already live.
 _DEFAULT_FACE_LANDMARKER_PATH = (
-    Path(__file__).resolve().parents[2] / "models" / "mediapipe" / "face_landmarker.task"
+    Path(__file__).resolve().parents[2]
+    / "models"
+    / "mediapipe"
+    / "face_landmarker.task"
 )
 
 # Distance estimation parameters
@@ -137,8 +140,10 @@ class VisionAgent(BaseAgent):
                             num_faces=1,
                             running_mode=mp_vision.RunningMode.IMAGE,
                         )
-                        self._face_landmarker = mp_vision.FaceLandmarker.create_from_options(
-                            landmarker_options
+                        self._face_landmarker = (
+                            mp_vision.FaceLandmarker.create_from_options(
+                                landmarker_options
+                            )
                         )
                         logger.info(
                             "[Vision] Facial reflex channel active (model: %s).",
@@ -294,14 +299,17 @@ class VisionAgent(BaseAgent):
                         self.can_capture = True
                     self._mark_capture_healthy()
 
-                    # 2. Base64 encode for NATS
+                    # 2. Base64 for the in-process appraisal and reflex below.
                     frame_b64 = base64.b64encode(frame).decode("utf-8")
 
-                    # 3. Publish raw frame to mesh
+                    # 3. Tell the mesh a frame was seen. The pixels stay here
+                    # (#296): the only subscriber (BrainAgent._on_vision_frame)
+                    # reads `source`, and a base64 JPEG per frame in the
+                    # file-backed AI_MESSAGES stream would crowd out chat
+                    # history under its size cap.
                     await self.publish(
                         Topics.VISION_FRAMES,
                         {
-                            "frame": frame_b64,
                             "source": self.source,
                             "timestamp": time.time(),
                         },
