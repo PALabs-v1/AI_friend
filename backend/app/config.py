@@ -255,6 +255,13 @@ class AppSettings(BaseSettings):
     # extractor is configured (none ships yet).
     BELIEF_WRITER_ENABLED: bool = False
 
+    # Slice 8 (D-023, D-112): put the user's current facts, read from the
+    # temporal belief store at an explicit time, into the chat prompt, answer
+    # past-tense questions from the rows that held then, and label retrieved
+    # snippets that name a value the user has since replaced. Off: the prompt
+    # is byte-identical and the store is not read.
+    MEMORY_TEMPORAL_TRUTH_ENABLED: bool = False
+
     # D-100: the System 2 appraisal prompt scores `goal_congruence` as how
     # things are going for the user (hostility still negative), not as whether
     # the message is friendly, which read bad news as positive. False keeps

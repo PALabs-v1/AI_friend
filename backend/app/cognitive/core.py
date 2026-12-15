@@ -143,6 +143,7 @@ class CognitiveService:
             memory_store=memory_store,
             self_knowledge=self.self_knowledge,
             external_action_dispatcher=self.external_action_dispatcher,
+            temporal_store=self.temporal_memory_store,
         )
         self.learning = ReflectionService(
             llm_service=llm_service,

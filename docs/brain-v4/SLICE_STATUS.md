@@ -73,6 +73,12 @@ built behind `BELIEF_WRITER_ENABLED` (off) with gate tests and no model call.
 No extractor ships, so the flag writes nothing yet; no floor is measured. See
 [results/slice-07/README.md](results/slice-07/README.md).
 
+Slice 8 (D-112, 2026-12-15): step 1 is built behind
+`MEMORY_TEMPORAL_TRUTH_ENABLED` (off): a current-facts block read at an explicit
+time, past-tense handling, and labels on stale snippets. No model call; it has
+nothing to read until the slice 7 extractor exists. See
+[results/slice-08/README.md](results/slice-08/README.md).
+
 ## Conflicts and preservation notes
 
 - Resolved 2026-12-01 (D-076): temporal memory is wired in slices 7 and 8, not

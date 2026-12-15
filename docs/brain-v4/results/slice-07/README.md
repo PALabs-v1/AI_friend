@@ -22,14 +22,14 @@ These were open items in the plan. Each is pinned by a test; Aniket can reverse 
 2. **An update that starts before the active belief is not written** (`skipped_out_of_order`) instead of raising `InvalidIntervalError`.
 3. **A hedged value over a plain one is a CONFLICT, not an UPDATE.** The plan's gate-test list says "hedged-over-plain stays UPDATE", but its own confidence mapping (0.9 plain, 0.6 hedged) makes that impossible: `classify_contradiction` needs the new confidence to be at least the old one. The test pins the real behavior. The lifesim gold has no hedged claims, so no score covers it.
 4. **`hobby` is multi-valued** (append-only), as the plan says, although the lifesim treats hobby as a replaceable slot. Rule 5 (current value on updated slots) cannot be met for hobby slots; that is a gap in the plan, not a bug.
-5. **A `future` update takes effect at once** in the store's default current query, which ignores validity time. Slice 8 fixes that by reading with an explicit time.
+5. **A `future` update takes effect at once** in the store's default current query, which ignores validity time. The slice 8 read (D-112) uses an explicit time and does not show it early.
 6. **Third-party facts are stored** with `subject_kind=third_party` in provenance (D-059). There is no user-delete or export-exclusion code yet; the marker is what that code will read.
 
 ## What is not built
 
 - The extractor (prompt plus `ModelRole.INTERPRETATION` call) and its eval. Needs a model run, so it needs Aniket's go-ahead and the 20-turn timing first (stop if the projection exceeds 14,400 calls, D-065).
 - The verification pass (variant B), the gold-replay control, the shuffled control and the lifesim counter. The plan's panel counts (1,279 slot records, 444 unique assertions, 118 pairs, 12 corrections) are still unreproduced; no floor is frozen on them until they are.
-- Slice 8: reading with explicit time, joining assertion ids before ranking, cache invalidation.
+- Slice 8 beyond step 1 (D-112 built the read-side block): joining assertion ids to snippets before ranking, cache invalidation.
 - Anything in #231 beyond the approved plan: bitemporal `valid_at` and `known_at`, `person_id` audience slots. Those wait for #233, #235 and #252.
 
 ## Restart

@@ -38,16 +38,18 @@ def test_registry_has_exact_arms_and_runnability_is_derived(monkeypatch):
     }
     assert resolve_arm("baseline").overrides == {}
     assert is_runnable(ARMS["v1-ranker"])
-    planned = ARMS["+temporal"]
+    planned = ARMS["+graph"]
     assert not is_runnable(planned)
     monkeypatch.setitem(
         AppSettings.model_fields,
-        "MEMORY_TEMPORAL_TRUTH_ENABLED",
+        "MEMORY_GRAPH_PPR_ENABLED",
         type("Field", (), {"annotation": bool})(),
     )
-    monkeypatch.setattr(Config, "MEMORY_TEMPORAL_TRUTH_ENABLED", False, raising=False)
+    monkeypatch.setattr(Config, "MEMORY_GRAPH_PPR_ENABLED", False, raising=False)
     assert is_runnable(planned)
-    assert resolve_arm("+temporal") == planned
+    assert resolve_arm("+graph") == planned
+    # Slice 8: the flag exists now, so the temporal arm is runnable as it stands.
+    assert is_runnable(ARMS["+temporal"])
     # Slice 7: a V4 arm on a real flag, so it runs and `all` does not carry it.
     writer = ARMS["+belief-writer"]
     assert writer.overrides == {"BELIEF_WRITER_ENABLED": True}
@@ -75,7 +77,7 @@ def test_all_union_is_registry_derived_and_conflicts_raise(monkeypatch):
     # Planned fields are intentionally absent; all still carries the full union.
     assert ARMS["all"].overrides == expected
     assert not is_runnable(ARMS["all"])
-    with pytest.raises(ArmUnavailable, match="W1"):
+    with pytest.raises(ArmUnavailable, match="W6"):
         resolve_arm("all")
     for key in expected:
         monkeypatch.setitem(

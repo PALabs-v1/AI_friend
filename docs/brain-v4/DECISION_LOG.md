@@ -922,3 +922,10 @@ Aniket resolved 11 cross-system architecture, security, performance, and quality
 **Status:** RESOLVED (2026-12-15, Aniket: "Approved slice 7 plan, model-free", "Provenance string") · **Blocking:** no
 
 Issue #231 asks for more than `prereg/slice-07.md` (bitemporal times, per-person audience slots). Aniket chose the approved plan (floors approved in D-065) and left the rest of #231 to follow #233, #235 and #252. The source turn rides in the `provenance` string, as the plan proposed and D-059 decided; there is no schema change. Built: the deterministic half of the writer behind `BELIEF_WRITER_ENABLED` (default off), with the extractor injected and none shipped. Result and the six places this build chose where the plan left an item open: [results/slice-07/README.md](results/slice-07/README.md). No model call was made. The extractor, its eval and every measured floor still need a separate go-ahead.
+
+---
+
+## D-112: Slice 8 step 1 is a current-facts block, not a snippet filter
+**Status:** RESOLVED (2026-12-15, Aniket: "Slice 8 read path first", "Current-facts block first") · **Blocking:** no
+
+Retrieved snippets carry no link to beliefs, so enforcing supersession at read could be built two ways. Aniket chose the block: behind `MEMORY_TEMPORAL_TRUTH_ENABLED` (the flag the `+temporal` arm already named), read the user's facts from the temporal store at an explicit time, put them in the chat prompt as the authority on present-tense facts, answer past-tense questions from the rows that held then, and label (not drop) snippets that name a replaced value. Filtering snippets through beliefs waits until memories record their source turn. Built and described in [results/slice-08/README.md](results/slice-08/README.md). No model call, nothing measured, and no slice 8 preregistration exists yet; the plan's measure (paired current and historical questions, `obsolete_win`, three arms) needs the slice 7 extractor and a separate go-ahead.

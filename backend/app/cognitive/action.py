@@ -19,6 +19,7 @@ from .external_action import ExternalActionIntent
 from .identity import _HOSTILE_TO_USER, _match_views
 from .json_extract import extract_first_json_value
 from .memory_activation import AntiInjectionGate, wrap_retrieved_text
+from .temporal_read import classify_temporal_intent, mark_stale, read_facts
 
 logger = logging.getLogger(__name__)
 
@@ -521,9 +522,12 @@ class ActionService:
         memory_store=None,
         self_knowledge=None,
         external_action_dispatcher=None,
+        temporal_store=None,
     ):
         self.llm = llm_service
         self.memory = memory_store
+        # Slice 8: the belief store the current-facts block is read from.
+        self.temporal_store = temporal_store
         # Optional, like publish_cb. Absent, the self-grounding gate still runs
         # against surfaced memories and the user's message -- it simply has a
         # smaller vocabulary to count as grounded, and records no gaps.
@@ -794,6 +798,34 @@ class ActionService:
         except Exception as fe:
             logger.warning(f"Failed to run synchronous memory surfacing fallback: {fe}")
         return []
+
+    async def _build_current_facts(self, msg: str, surfaced: list) -> tuple[str, list]:
+        """Slice 8: the current-facts block and the snippets, labelled if stale.
+
+        Flag off or no store: an empty block and `surfaced` itself, and the
+        store is never read. The block goes after the shared history, next to
+        the question. Biography passages are the persona's own life, not user
+        facts, so they are never labelled.
+        """
+        if not Config.MEMORY_TEMPORAL_TRUTH_ENABLED or self.temporal_store is None:
+            return "", surfaced
+        now = time.time()
+        view = await read_facts(self.temporal_store, msg, now)
+        if view is None:
+            return "", surfaced
+        rendered = _ANTI_INJECTION_GATE.sanitize_memory_batch(view.lines)
+        block = f"\n{view.heading}:\n" + "\n".join(
+            f"- {_wrap_retrieved(line)}" for line in rendered
+        )
+        if view.unavailable or classify_temporal_intent(msg, now).kind != "present":
+            return block, surfaced
+        labelled = [
+            memory
+            if (memory.get("source") or "") == BIOGRAPHY_SOURCE
+            else {**memory, "content": mark_stale(str(memory.get("content", "")), view)}
+            for memory in surfaced
+        ]
+        return block, labelled
 
     @staticmethod
     def _build_shared_history(surfaced: list) -> str:
@@ -1527,7 +1559,10 @@ class ActionService:
         # what she goes on to say.
         await self._record_unanswered_self_question(msg, surfaced)
 
-        shared_history = self._build_shared_history(surfaced)
+        current_facts, surfaced_for_history = await self._build_current_facts(
+            msg, surfaced
+        )
+        shared_history = self._build_shared_history(surfaced_for_history)
         wondering = await self._build_wondering_block()
         tom_context = self._build_tom_context(plan.payload.get("user_mental_model"))
         visual_context = self._build_visual_context(plan.payload)
@@ -1544,7 +1579,7 @@ class ActionService:
         # Theory-of-Mind) goes earlier. Within the history block itself, memories
         # are already edge-loaded by reorder_for_long_context().
         realization_contract = self._build_realization_contract(plan, emotion)
-        user_prompt = f"Current Context:\n{realization_contract}\n{tom_context}{wondering}{visual_context}{shared_history}\n\nUser: {msg}\nAssistant:"
+        user_prompt = f"Current Context:\n{realization_contract}\n{tom_context}{wondering}{visual_context}{shared_history}{current_facts}\n\nUser: {msg}\nAssistant:"
 
         valence = plan.payload.get("valence", 0.0)
         arousal = plan.payload.get("arousal", 0.5)
