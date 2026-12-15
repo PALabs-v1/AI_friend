@@ -367,6 +367,69 @@ def test_the_run_record_is_json_safe_and_carries_no_turn_text(panel):
         assert turn["text"] not in text
 
 
-def test_the_cli_has_no_command_that_reaches_a_model():
+def test_the_only_command_that_reaches_a_model_needs_an_approval():
     with pytest.raises(SystemExit):
         ev.main(["run"])
+    assert ev.main(["timing", "--model", "m", "--ollama-url", "http://x"]) == 2
+
+
+# --- timing run ------------------------------------------------------------
+
+
+def test_the_timing_run_times_the_calls_and_keeps_the_raw_replies(panel):
+    class Slow:
+        name = "slow"
+
+        async def extract(self, turn_text):
+            await asyncio.sleep(0.01)
+            return json.dumps({"beliefs": []})
+
+    lines: list[str] = []
+    out = run_async(ev.run_timing(panel, Slow(), turns=6, log=lines.append))
+
+    assert out["calls"] == 6 and len(lines) == 6
+    assert (
+        out["seconds"]["mean"] > 0 and out["seconds"]["max"] >= out["seconds"]["median"]
+    )
+    assert out["rows"][0]["raw"] == '{"beliefs": []}'
+    assert out["projected_hours"]["tune_variant_b_max"] == pytest.approx(
+        2 * out["projected_hours"]["tune_variant_a"], rel=0.05
+    )
+    assert not out["failures"]
+
+
+def test_the_timing_run_picks_the_same_turns_for_the_same_seed(panel):
+    class Echo:
+        name = "echo"
+
+        async def extract(self, turn_text):
+            return "no json"
+
+    first = run_async(ev.run_timing(panel, Echo(), turns=8, seed=4))
+    again = run_async(ev.run_timing(panel, Echo(), turns=8, seed=4))
+    other = run_async(ev.run_timing(panel, Echo(), turns=8, seed=5))
+
+    ids = lambda r: [(x["run_seed"], x["turn_id"]) for x in r["rows"]]
+    assert ids(first) == ids(again) != ids(other)
+    assert first["failures"] == {"no_json": 8}
+
+
+def test_the_timing_command_refuses_without_an_approval_and_over_twenty_calls(capsys):
+    assert ev.main(["timing"]) == 2
+    assert (
+        ev.main(
+            [
+                "timing",
+                "--approved-by",
+                "D-1",
+                "--ollama-url",
+                "http://x",
+                "--model",
+                "m",
+                "--turns",
+                "21",
+            ]
+        )
+        == 2
+    )
+    assert "refused" in capsys.readouterr().err

@@ -635,6 +635,83 @@ def record_of(result: dict[str, Any], **meta: Any) -> dict[str, Any]:
     }
 
 
+# --- timing run ------------------------------------------------------------
+
+TIMING_TURNS = 20
+
+
+async def run_timing(
+    runs: list[Run],
+    extractor: Any,
+    *,
+    turns: int = TIMING_TURNS,
+    seed: int = 0,
+    log: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Time `turns` seeded extractor calls. Nothing is scored against gold.
+
+    Keeps each raw reply (truncated) so the first real outputs can be read.
+    Reports seconds per call and the hours the planned arms would take at that
+    pace, so the 14,400-call ceiling can be judged against real speed.
+    """
+    import time
+
+    pool = [
+        (sample.run, turn_id)
+        for sample in (sample_run(r, seed) for r in runs)
+        for turn_id in sample.turn_ids
+    ]
+    picked = random.Random(f"timing:{seed}").sample(pool, min(turns, len(pool)))
+    rows: list[dict[str, Any]] = []
+    for index, (run, turn_id) in enumerate(picked, start=1):
+        text = next(t["text"] for t in run.turns if t["turn_id"] == turn_id)
+        started = time.monotonic()
+        prediction = Prediction(turn_id)
+        try:
+            prediction.raw = await extractor.extract(text)
+        except ExtractionError as error:
+            prediction.failure = error.reason.value
+        seconds = time.monotonic() - started
+        parsed = parse_prediction(prediction, text)
+        row = {
+            "n": index,
+            "run_seed": run.seed,
+            "turn_id": turn_id,
+            "seconds": round(seconds, 2),
+            "failure": parsed.failure,
+            "records": len(parsed.records),
+            "raw": (prediction.raw or "")[:2000],
+        }
+        rows.append(row)
+        if log:
+            log(
+                f"{index}/{len(picked)} {seconds:.1f}s failure={parsed.failure} "
+                f"records={row['records']}"
+            )
+    secs = sorted(r["seconds"] for r in rows)
+    median = secs[len(secs) // 2] if secs else 0.0
+    plan = project_calls([sample_run(r, seed) for r in runs])
+    per_call = sum(secs) / len(secs) if secs else 0.0
+    return {
+        "calls": len(rows),
+        "failures": Counter(r["failure"] for r in rows if r["failure"]),
+        "seconds": {
+            "mean": round(per_call, 2),
+            "median": median,
+            "p90": secs[int(0.9 * (len(secs) - 1))] if secs else 0.0,
+            "max": secs[-1] if secs else 0.0,
+        },
+        "projected_hours": {
+            "tune_variant_a": round(plan["calls_variant_a"] * per_call / 3600, 2),
+            "tune_variant_b_max": round(
+                plan["calls_variant_b_max"] * per_call / 3600, 2
+            ),
+        },
+        "plan": plan,
+        "rows": rows,
+    }
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -652,9 +729,64 @@ def _controls(runs: list[Run], seed: int) -> dict[str, Any]:
     return out
 
 
+def _timing_cli(args: argparse.Namespace) -> int:
+    """The only path that reaches a model. Refuses without a decision id, a URL and a model."""
+    import datetime
+
+    if not (args.approved_by and args.ollama_url and args.model):
+        print(
+            "refused: timing calls a real model. Pass --approved-by <decision id>, "
+            "--ollama-url and --model.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.turns > TIMING_TURNS:
+        print(
+            f"refused: the timing run is at most {TIMING_TURNS} calls", file=sys.stderr
+        )
+        return 2
+    from app.cognitive.belief_extractor import LLMBeliefExtractor
+    from app.llm.ollama_client import OllamaClient
+
+    def log(line: str) -> None:
+        stamped = f"{datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds')} slice7-timing {line}"
+        print(stamped, flush=True)
+        if args.log:
+            with open(args.log, "a", encoding="utf-8") as fh:
+                fh.write(stamped + "\n")
+
+    async def go(runs: list[Run]) -> dict[str, Any]:
+        client = OllamaClient(base_url=args.ollama_url, model=args.model)
+        try:
+            extractor = LLMBeliefExtractor(
+                client, variant=args.variant, model=args.model
+            )
+            return await run_timing(
+                runs, extractor, turns=args.turns, seed=args.seed, log=log
+            )
+        finally:
+            await client.close()
+
+    with tempfile.TemporaryDirectory() as scratch:
+        runs = gold._generate_panel(args.split, args.horizon, args.count, Path(scratch))
+        result = asyncio.run(go(runs))
+    result.update(
+        approved_by=args.approved_by,
+        model=args.model,
+        variant=args.variant,
+        split=args.split,
+        horizon=args.horizon,
+    )
+    text = json.dumps(result, indent=1, default=str)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["plan", "controls"])
+    parser.add_argument("command", choices=["plan", "controls", "timing"])
     parser.add_argument(
         "--split", default="tune", choices=["dev", "tune", "validation"]
     )
@@ -662,7 +794,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--count", type=int, default=12)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", help="write the JSON record here")
+    parser.add_argument("--approved-by", help="decision id that approved model calls")
+    parser.add_argument("--ollama-url", help="Ollama base URL for the timing run")
+    parser.add_argument("--model", help="model tag for the timing run")
+    parser.add_argument("--variant", choices=["A", "B"], default="A")
+    parser.add_argument("--turns", type=int, default=TIMING_TURNS)
+    parser.add_argument("--log", help="progress log file for the timing run")
     args = parser.parse_args(argv)
+    if args.command == "timing":
+        return _timing_cli(args)
 
     with tempfile.TemporaryDirectory() as scratch:
         runs = gold._generate_panel(args.split, args.horizon, args.count, Path(scratch))
