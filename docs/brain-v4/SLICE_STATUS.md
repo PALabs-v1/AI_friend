@@ -70,8 +70,10 @@ typed encoder (#230), so the slice 4 flag stays off and the prompt route stops.
 
 Slice 7 (D-111, 2026-12-15): the deterministic half of the belief writer is
 built behind `BELIEF_WRITER_ENABLED` (off) with gate tests and no model call.
-No extractor ships, so the flag writes nothing yet; no floor is measured. See
-[results/slice-07/README.md](results/slice-07/README.md).
+D-113 adds the LLM extractor (variants A and B), the gold counter and the eval
+harness, all tested with fake models. Nothing wires the extractor into the
+running system and no floor is measured; the first model call needs a go-ahead.
+See [results/slice-07/README.md](results/slice-07/README.md).
 
 Slice 8 (D-112, 2026-12-15): step 1 is built behind
 `MEMORY_TEMPORAL_TRUTH_ENABLED` (off): a current-facts block read at an explicit

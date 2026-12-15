@@ -328,18 +328,30 @@ class ReplayResult:
 
 async def replay_gold(run: Run) -> ReplayResult:
     """Feed the oracle claims through the real writer and store, in turn order."""
-    store = TemporalMemoryStore(":memory:")
     oracle = OracleExtractor(run)
-    writer = BeliefWriter(store, oracle)
+    return await replay_stream(run, oracle, set(oracle.by_text))
+
+
+async def replay_stream(
+    run: Run, extractor: Any, turn_ids: set[str] | None = None
+) -> ReplayResult:
+    """Feed `turn_ids` (default: every turn) through the writer in turn order.
+
+    `extractor` may offer `aim(turn_id)`; it is called before each turn so a
+    cached or oracle extractor can answer for that turn.
+    """
+    store = TemporalMemoryStore(":memory:")
+    writer = BeliefWriter(store, extractor)
     outcomes: Counter[str] = Counter()
     seen: dict[str, tuple[str, str, str]] = {}
     violations = 0
     last_count = 0
     try:
         for turn in run.turns:
-            if turn["turn_id"] not in oracle.by_text:
+            if turn_ids is not None and turn["turn_id"] not in turn_ids:
                 continue
-            oracle.aim(turn["turn_id"])
+            if hasattr(extractor, "aim"):
+                extractor.aim(turn["turn_id"])
             report = await writer.write_turn(
                 turn_text=turn["text"],
                 turn_id=turn["turn_id"],

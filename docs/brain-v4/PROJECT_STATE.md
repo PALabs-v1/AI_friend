@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket's go-ahead for the slice 7 extractor and its model run (the deterministic writer is built, flag off, D-111); target architecture locked in D-107. D-106 retired.
+blocked_on: Aniket's go-ahead for the slice 7 20-turn timing run and the model runs after it (writer D-111 and extractor plus eval D-113 are built, flag off, no model call); target architecture locked in D-107. D-106 retired.
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-15
@@ -38,7 +38,7 @@ needed for now; the existing optional provider has not been removed.
 | 4 | Flagged implementation landed. Model-backed baseline run on `gpt-6-luna` on 2026-12-01 to 12-03: not measurable at this tier (D-098, `results/slice-04/baseline/RESULTS.md`). Winner comparison not run. |
 | 4b | Flagged implementation landed; model-backed measure unrun and final fixes lack re-review after two critic rounds (D-071). See `results/slice-04b/`. |
 | 5 | Flagged implementation landed. Round 2 failed, fixes were made without a third review; model-backed suite remains unrun. See `results/slice-05/`. |
-| 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 7: deterministic writer built, flag off, no extractor (D-111). Slice 8: read-side block built, flag off (D-112). Slice 7 is where the temporal belief writer is built (D-076). Slice 9 needs its second rater identified. |
+| 7, 9, 10 | Preregistration margins approved (D-065 to D-067); completion is not established. Slice 7: deterministic writer (D-111) plus extractor and eval harness (D-113) built, flag off, no model run. Slice 8: read-side block built, flag off (D-112). Slice 7 is where the temporal belief writer is built (D-076). Slice 9 needs its second rater identified. |
 | 10a | Flagged value screen landed. Final fixes lack re-review; post-fix held-out result is contaminated. Fresh held-out data is needed; see D-072. |
 | 8, 11, 12, 15 | Planned; no completion evidenced in this progress log. Slice 8 wires supersession at read (D-076). Check source before resuming. |
 
@@ -136,3 +136,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-15 | claude | 04+ | D-106 retired (Aniket: "Retire it now"): the candidate-prompt check was never copied off the GPU computer, which is offline, and D-107 replaces the prompt route with a typed encoder (#230). No result recorded. State files synced to D-107 to D-110 and the 12-12 merges. Next: #231 (slices 7-8), chosen by Aniket the same day. 88 issues open. |
 | 2026-12-15 | claude | 07 | Built the deterministic half of the slice 7 belief writer behind `BELIEF_WRITER_ENABLED` (off), model-free (D-111): `belief_writer.py`, frozen predicate list, time resolver, derived confidence, conflict table, failure log, pipeline hook, `+belief-writer` arm, 91 gate tests. No extractor ships, so nothing is written even with the flag on. No model call, nothing measured. See `results/slice-07/README.md`. |
 | 2026-12-15 | claude | 08 | Built slice 8 step 1 behind `MEMORY_TEMPORAL_TRUTH_ENABLED` (off), model-free (D-112): `temporal_read.py` reads current facts at an explicit time, classifies past-tense questions, labels stale snippets; `ActionService` adds the block after the shared history; `+temporal` arm now runnable; 28 gate tests. Does nothing until the slice 7 extractor writes beliefs. No model call, nothing measured. See `results/slice-08/README.md`. |
+| 2026-12-15 | claude | 07 | Built the slice 7 extractor and eval, model-free (D-113): `belief_extractor.py` (variants A and B, prose-only prompt), `evals/belief_gold.py` (counter, oracle replay), `evals/belief_eval.py` (sampling, frozen matching, bootstrap, audit, controls). 62 new gate tests. Plan counts reproduce only with 3 unmapped claim kinds added. Oracle: recall 1.0, 81 of 81 update slots on validation. Worst-case calls 10,851 of 14,400. No model call; GPU computer is back, untouched. |

@@ -1,6 +1,6 @@
-# Slice 7: belief writer, deterministic core (flag off, no extractor yet)
+# Slice 7: belief writer, extractor and eval built (flag off, no model run)
 
-Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **No model call has been made and nothing is measured.** The extractor, the one step that needs a model, is not built, so with the flag on the writer logs once and writes nothing. Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
+Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **No model call has been made and nothing is measured.** The extractor and the eval harness are now built too (below) but are not wired into the running system, so with the flag on the writer still logs once and writes nothing. Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
 
 ## What exists
 
@@ -25,13 +25,46 @@ These were open items in the plan. Each is pinned by a test; Aniket can reverse 
 5. **A `future` update takes effect at once** in the store's default current query, which ignores validity time. The slice 8 read (D-112) uses an explicit time and does not show it early.
 6. **Third-party facts are stored** with `subject_kind=third_party` in provenance (D-059). There is no user-delete or export-exclusion code yet; the marker is what that code will read.
 
+## Extractor and eval (D-113, built model-free)
+
+| Piece | Where |
+|---|---|
+| LLM extractor: variant A (one `INTERPRETATION` call) and B (plus one `EVALUATION` verification call that names the supported candidates; unread verifier reply keeps nothing). Prompt describes the schema in prose with no example answer (D-105), fences the turn as data. Transport errors map to `timeout` / `llm_error`. | `backend/app/cognitive/belief_extractor.py` |
+| Gold loader, counter, oracle replay | `backend/evals/belief_gold.py` |
+| Harness: seeded sampling, frozen matching rules, metrics, cluster bootstrap, precision audit, controls, run record | `backend/evals/belief_eval.py` |
+| Gate tests, fake models only (20 + 10 + 32) | `tests/test_belief_extractor.py`, `test_belief_gold.py`, `test_belief_eval.py` |
+
+Reproduce (no model): `cd backend && python -m evals.belief_gold counts --split validation --horizon 1y --count 12`, then `python -m evals.belief_eval plan|controls --split tune --horizon 6m --count 12`.
+
+**The plan's panel counts reproduce once three claim kinds are added.** Validation seeds 3000-3011, 1y: 30,334 turns, 396 user self claims, 12 correction turns, 12 untruthful, 0 hedged all match. The writer's gold has 1,054 claim turns, 1,243 slot records, 415 unique assertions and 107 supersession pairs. The plan's 1,279, 444 and 118 appear only when person status, person relation and belief stance (36 records, 29 assertions, 11 pairs) are added; the frozen predicate list cannot represent them. Floors are scored on the 415 / 107 denominators, and the sampled panel leaves those 36 turns out of both the claim and the noise group.
+
+**Controls on tune 6m, 12 personas (no model):**
+
+| Arm | Recall | Failure rate | Update-slot current value | Shuffled recall | History violations |
+|---|---|---|---|---|---|
+| Oracle (perfect extractor) | 1.000 | 0.000 | 47 of 47 | 0.036 | 0 |
+| Oracle with 30% of records dropped, 10% of values wrong | 0.813 (lower 0.766) | 0.000 | 0.787 (lower 0.707) | 0.032 | 0 |
+
+Oracle replay on validation 1y: 81 of 81 update slots end on the gold value, 0 history violations. One slot is excluded and counted as `unstated_final` (seed 3003, user music: the final true value is never said by the user, so no extractor could recover it).
+
+Call projection (tune 6m, 12 personas): 1,509 calls for A, at most 3,018 for B. Validation 1y: 3,162 for A, at most 6,324 for B. Worst case for the plan (both arms on tune, the winner on validation as B) is 4,527 + 6,324 = 10,851, under the 14,400 ceiling.
+
+**Choices this build made (reversible, tested):**
+
+1. Current value on an updated slot means the gold value is the **only** current value. A store that keeps the replaced value current beside the new one fails (caught by a mutation test).
+2. Recall counts assertions, not records: an assertion is recalled if any statement of it is matched. Restatements are common, which is why even the oracle with 30% drops keeps 0.81.
+3. Value matching: equal after casefold and punctuation strip, or a whole-word run of the other. Frozen before any model run.
+4. Hobby slots stay append-only (point 4 above). The oracle replay shows the cost: 2 of the 12 correction turns (both hobby) end as `written`, not `corrected`.
+5. The shuffled control compares each turn with another sampled turn's records. The oracle scores 0.036 on it, so the scorer measures text, not ids.
+6. The harness CLI has `plan` and `controls` only. No command reaches a real model.
+
 ## What is not built
 
-- The extractor (prompt plus `ModelRole.INTERPRETATION` call) and its eval. Needs a model run, so it needs Aniket's go-ahead and the 20-turn timing first (stop if the projection exceeds 14,400 calls, D-065).
-- The verification pass (variant B), the gold-replay control, the shuffled control and the lifesim counter. The plan's panel counts (1,279 slot records, 444 unique assertions, 118 pairs, 12 corrections) are still unreproduced; no floor is frozen on them until they are.
+- A real extractor run. Needs Aniket's go-ahead (D-075) and the 20-turn timing run first (stop if the projection exceeds 14,400 calls, D-065). The model client wiring for the run (progress log, budget guard exist in `predict`) is written at that point.
+- The precision audit rating (100 records for Aniket, 30 for a second rater). The harness writes the rater file and combines labels; no one has rated.
 - Slice 8 beyond step 1 (D-112 built the read-side block): joining assertion ids to snippets before ranking, cache invalidation.
 - Anything in #231 beyond the approved plan: bitemporal `valid_at` and `known_at`, `person_id` audience slots. Those wait for #233, #235 and #252.
 
 ## Restart
 
-Nothing changes for a running system: the flag is off. To try it later: set `BELIEF_WRITER_ENABLED=true` and configure an extractor (none ships), then restart the backend.
+Nothing changes for a running system: the flag is off. To try it later: set `BELIEF_WRITER_ENABLED=true` and pass a `LLMBeliefExtractor` to the writer (core.py does not construct one yet), then restart the backend.

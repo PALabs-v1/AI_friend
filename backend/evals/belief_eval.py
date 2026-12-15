@@ -1,0 +1,686 @@
+"""Slice 7 eval harness: sampling, frozen gold matching, scoring, controls.
+
+`prereg/slice-07.md` asks one question of the belief extractor: does it read a
+user turn into the beliefs the lifesim generator says the turn states, well
+enough to clear the approved floors. This module answers it and nothing else.
+
+It makes no model call. An extractor is anything with `name` and
+`async extract(turn_text) -> str` (the `BeliefExtractor` protocol); the
+extractor under test is injected, and the tests inject fakes. The CLI has no
+command that reaches a real model: that needs a new go-ahead (D-075) and the
+20-turn timing run first.
+
+Frozen matching rules (written before any model run; changing one after the
+first real run voids that run):
+
+* Subject: the record's subject normalizes (`normalize_subject`) to one of the
+  gold claim's accepted subjects (`user`; `person:<name>`; `user.<relation>`).
+* Predicate: equal after casefold and spaces to underscores.
+* Value: equal after `normalize_value` (casefold, punctuation to space,
+  leading article dropped, spaces collapsed), or one is a whole-word run of
+  the other ("Oslo" and "Oslo Norway" match; "Os" and "Oslo" do not).
+* The time kind and polarity are not part of the match; they act through the
+  writer and are scored by the replay (current value on updated slots).
+* A failed turn recalls nothing and stays in every denominator.
+
+Sampling: every turn with a gold slot claim, plus two seeded non-claim user
+turns per claim turn, weighted so the non-claim turns stand for all of them.
+Turns whose only slot claims are kinds the predicate list cannot represent
+(person status or relation, belief stance) are in neither group.
+
+Run from `backend/`:  python -m evals.belief_eval plan|controls --split tune --horizon 6m --count 12
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import random
+import re
+import sys
+import tempfile
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from app.cognitive.belief_writer import (
+    ExtractedBelief,
+    ExtractionError,
+    Failed,
+    FailureReason,
+    normalize_subject,
+    parse_extraction,
+)
+
+from . import belief_gold as gold
+from .belief_gold import GoldClaim, Run
+
+SCHEMA_VERSION = 1
+NOISE_PER_CLAIM_TURN = 2
+BOOTSTRAP_RESAMPLES = 2000
+CALL_CEILING = 14_400  # D-065: stop and ask above this
+
+# Approved floors (D-065). Precision also needs the human audit.
+FLOORS = {
+    "failure_rate_max": 0.02,
+    "recall_lower_min": 0.65,
+    "supported_precision_lower_min": 0.85,
+    "update_value_lower_min": 0.55,
+    "history_preserved": 1.0,
+    "shuffled_recall_max": 0.10,
+}
+
+
+class Extractor(Protocol):
+    name: str
+
+    async def extract(self, turn_text: str) -> str: ...
+
+
+# --- matching --------------------------------------------------------------
+
+_ARTICLE = re.compile(r"^(?:the|a|an)\s+")
+_PUNCT = re.compile(r"[^\w\s]|_")
+
+
+def normalize_value(text: str) -> str:
+    cleaned = _PUNCT.sub(" ", text.casefold())
+    cleaned = " ".join(cleaned.split())
+    return _ARTICLE.sub("", cleaned)
+
+
+def _contains_run(whole: str, part: str) -> bool:
+    return bool(part) and f" {part} " in f" {whole} "
+
+
+def values_match(a: str, b: str) -> bool:
+    x, y = normalize_value(a), normalize_value(b)
+    if not x or not y:
+        return False
+    return x == y or _contains_run(x, y) or _contains_run(y, x)
+
+
+def record_matches(record: ExtractedBelief, claim: GoldClaim) -> bool:
+    subject = normalize_subject(record.subject)
+    if subject is None or subject[0] not in claim.subjects:
+        return False
+    if record.predicate.casefold().replace(" ", "_") != claim.predicate:
+        return False
+    return values_match(record.object, claim.value)
+
+
+# --- sampling --------------------------------------------------------------
+
+
+@dataclass
+class Sample:
+    run: Run
+    claim_ids: list[str]
+    noise_ids: list[str]
+    noise_weight: float  # how many non-claim turns each sampled one stands for
+
+    @property
+    def turn_ids(self) -> list[str]:
+        wanted = set(self.claim_ids) | set(self.noise_ids)
+        return [t["turn_id"] for t in self.run.turns if t["turn_id"] in wanted]
+
+
+def sample_run(run: Run, seed: int | str = 0) -> Sample:
+    claim_ids = {c.turn_id for c in run.gold}
+    unmapped = {turn for turn, _ in gold.unmapped_slot_assertions(run)}
+    pool = [
+        t["turn_id"]
+        for t in run.turns
+        if t.get("speaker", "user") == "user"
+        and t["turn_id"] not in claim_ids
+        and t["turn_id"] not in unmapped
+    ]
+    want = min(NOISE_PER_CLAIM_TURN * len(claim_ids), len(pool))
+    rng = random.Random(f"{seed}:{run.seed}:noise")
+    noise = sorted(rng.sample(pool, want)) if want else []
+    weight = len(pool) / len(noise) if noise else 0.0
+    order = {t["turn_id"]: i for i, t in enumerate(run.turns)}
+    return Sample(
+        run=run,
+        claim_ids=sorted(claim_ids, key=order.__getitem__),
+        noise_ids=sorted(noise, key=order.__getitem__),
+        noise_weight=weight,
+    )
+
+
+def project_calls(samples: list[Sample]) -> dict[str, Any]:
+    """Calls per arm. Variant B adds one verifier call per turn that yields records."""
+    turns = sum(len(s.claim_ids) + len(s.noise_ids) for s in samples)
+    return {
+        "claim_turns": sum(len(s.claim_ids) for s in samples),
+        "noise_turns": sum(len(s.noise_ids) for s in samples),
+        "calls_variant_a": turns,
+        "calls_variant_b_max": turns * 2,
+        "ceiling": CALL_CEILING,
+        "over_ceiling_if_both_arms": turns * 3 > CALL_CEILING,
+    }
+
+
+# --- predictions -----------------------------------------------------------
+
+
+@dataclass
+class Prediction:
+    turn_id: str
+    raw: str | None = None
+    failure: str | None = None  # a FailureReason value when the call itself failed
+
+
+class BudgetExceededError(RuntimeError):
+    pass
+
+
+async def predict(
+    sample: Sample,
+    extractor: Extractor,
+    *,
+    max_calls: int | None = None,
+    on_turn: Callable[[str, Prediction], None] | None = None,
+    counter: list[int] | None = None,
+) -> dict[str, Prediction]:
+    """Ask the extractor about every sampled turn, one at a time, in turn order."""
+    text_of = {t["turn_id"]: t["text"] for t in sample.run.turns}
+    out: dict[str, Prediction] = {}
+    done = counter if counter is not None else [0]
+    for turn_id in sample.turn_ids:
+        if max_calls is not None and done[0] >= max_calls:
+            raise BudgetExceededError(f"call budget {max_calls} reached")
+        done[0] += 1
+        if hasattr(extractor, "aim"):
+            extractor.aim(turn_id)
+        try:
+            raw = await extractor.extract(text_of[turn_id])
+            prediction = Prediction(turn_id, raw=raw)
+        except ExtractionError as error:
+            prediction = Prediction(turn_id, failure=error.reason.value)
+        except Exception:  # one bad call never ends the run
+            prediction = Prediction(turn_id, failure=FailureReason.LLM_ERROR.value)
+        out[turn_id] = prediction
+        if on_turn:
+            on_turn(turn_id, prediction)
+    return out
+
+
+class CachedExtractor:
+    """Replays stored predictions through the real writer, one turn at a time."""
+
+    def __init__(self, predictions: dict[str, Prediction], name: str = "cached"):
+        self.name = name
+        self.predictions = predictions
+        self._current: str | None = None
+
+    def aim(self, turn_id: str) -> None:
+        self._current = turn_id
+
+    async def extract(self, turn_text: str) -> str:
+        assert self._current is not None
+        prediction = self.predictions[self._current]
+        if prediction.failure:
+            raise ExtractionError(FailureReason(prediction.failure))
+        return prediction.raw or ""
+
+
+# --- scoring ---------------------------------------------------------------
+
+
+@dataclass
+class ParsedTurn:
+    records: list[ExtractedBelief]
+    failure: str | None
+
+
+def parse_prediction(prediction: Prediction, turn_text: str) -> ParsedTurn:
+    if prediction.failure:
+        return ParsedTurn([], prediction.failure)
+    result = parse_extraction(prediction.raw or "", turn_text)
+    if isinstance(result, Failed):
+        return ParsedTurn([], result.reason.value)
+    return ParsedTurn(list(result.records), None)
+
+
+@dataclass
+class RunScore:
+    seed: int
+    assertions: int = 0
+    assertions_recalled: int = 0
+    claim_turns: int = 0
+    noise_turns: int = 0
+    claim_failed: int = 0
+    noise_failed: int = 0
+    failures: Counter[str] = field(default_factory=Counter)
+    emitted_claim: int = 0  # in-vocabulary records on claim turns
+    matched_claim: int = 0
+    emitted_noise: int = 0
+    noise_weight: float = 0.0
+    update_slots: int = 0
+    update_correct: int = 0
+    unstated_final: int = 0
+    history_violations: int = 0
+    unmatched: list[dict[str, Any]] = field(default_factory=list)
+    misses: list[dict[str, str]] = field(default_factory=list)
+    outcomes: Counter[str] = field(default_factory=Counter)
+
+
+def _assertion_key(claim: GoldClaim) -> tuple[str, ...]:
+    return (claim.assertion_id or f"{claim.turn_id}|{claim.predicate}|{claim.value}",)
+
+
+def score_run(
+    sample: Sample,
+    predictions: dict[str, Prediction],
+    *,
+    gold_source: dict[str, list[ExtractedBelief]] | None = None,
+) -> RunScore:
+    """Score one run's predictions. `gold_source` swaps whose records each turn
+    is compared against (the shuffled control)."""
+    run = sample.run
+    text_of = {t["turn_id"]: t["text"] for t in run.turns}
+    parsed = {
+        turn_id: parse_prediction(predictions[turn_id], text_of[turn_id])
+        for turn_id in sample.turn_ids
+    }
+    records_for = (
+        gold_source
+        if gold_source is not None
+        else {k: v.records for k, v in parsed.items()}
+    )
+    score = RunScore(seed=run.seed, noise_weight=sample.noise_weight)
+    by_turn: dict[str, list[GoldClaim]] = {}
+    for claim in run.gold:
+        by_turn.setdefault(claim.turn_id, []).append(claim)
+
+    recalled: dict[tuple[str, ...], bool] = {}
+    for turn_id in sample.claim_ids:
+        score.claim_turns += 1
+        if parsed[turn_id].failure:
+            score.claim_failed += 1
+            score.failures[parsed[turn_id].failure or ""] += 1
+        records = records_for.get(turn_id, [])
+        for claim in by_turn.get(turn_id, []):
+            hit = any(record_matches(r, claim) for r in records)
+            key = _assertion_key(claim)
+            recalled[key] = recalled.get(key, False) or hit
+        for record in records:
+            if record.predicate.casefold() == "other":
+                continue
+            score.emitted_claim += 1
+            if any(record_matches(record, c) for c in by_turn.get(turn_id, [])):
+                score.matched_claim += 1
+            else:
+                score.unmatched.append(
+                    _unmatched_row(run, turn_id, text_of, record, "claim")
+                )
+    for turn_id in sample.noise_ids:
+        score.noise_turns += 1
+        if parsed[turn_id].failure:
+            score.noise_failed += 1
+            score.failures[parsed[turn_id].failure or ""] += 1
+        for record in records_for.get(turn_id, []):
+            if record.predicate.casefold() == "other":
+                continue
+            score.emitted_noise += 1
+            score.unmatched.append(
+                _unmatched_row(run, turn_id, text_of, record, "noise")
+            )
+    score.assertions = len(recalled)
+    score.assertions_recalled = sum(recalled.values())
+    return score
+
+
+def _unmatched_row(
+    run: Run,
+    turn_id: str,
+    text_of: dict[str, str],
+    record: ExtractedBelief,
+    stratum: str,
+) -> dict[str, Any]:
+    return {
+        "key": f"{run.seed}:{turn_id}:{record.subject}|{record.predicate}|{record.object}",
+        "stratum": stratum,
+        "run_seed": run.seed,
+        "turn_id": turn_id,
+        "turn_text": text_of[turn_id],
+        "subject": record.subject,
+        "predicate": record.predicate,
+        "object": record.object,
+    }
+
+
+async def score_replay(
+    sample: Sample, predictions: dict[str, Prediction], score: RunScore
+) -> None:
+    """Drive the real writer with the stored predictions; fill the store-level fields."""
+    result = await gold.replay_stream(
+        sample.run, CachedExtractor(predictions), set(sample.turn_ids)
+    )
+    score.update_slots = result.update_slots
+    score.update_correct = result.update_slots_correct
+    score.unstated_final = result.unstated_final
+    score.history_violations = result.history_violations
+    score.misses = result.misses
+    score.outcomes = result.outcomes
+
+
+# --- aggregation -----------------------------------------------------------
+
+
+def cluster_bootstrap(
+    pairs: list[tuple[float, float]], seed: int = 0, n: int = BOOTSTRAP_RESAMPLES
+) -> dict[str, float | None]:
+    """Pooled ratio over clusters with a percentile 95% interval.
+
+    `pairs` is (numerator, denominator) per persona. Resamples whole personas.
+    """
+    total_den = sum(d for _, d in pairs)
+    if not pairs or total_den == 0:
+        return {"value": None, "lower": None, "upper": None}
+    rng = random.Random(f"boot:{seed}")
+    values = []
+    for _ in range(n):
+        draw = [pairs[rng.randrange(len(pairs))] for _ in pairs]
+        den = sum(d for _, d in draw)
+        if den:
+            values.append(sum(x for x, _ in draw) / den)
+    values.sort()
+    return {
+        "value": sum(x for x, _ in pairs) / total_den,
+        "lower": values[int(0.025 * (len(values) - 1))],
+        "upper": values[int(0.975 * (len(values) - 1))],
+    }
+
+
+def aggregate(scores: list[RunScore], seed: int = 0) -> dict[str, Any]:
+    recall = cluster_bootstrap(
+        [(s.assertions_recalled, s.assertions) for s in scores], seed
+    )
+    update = cluster_bootstrap(
+        [(s.update_correct, s.update_slots) for s in scores], seed
+    )
+    # Failure rate is design weighted: a sampled non-claim turn stands for many.
+    fail_pairs = [
+        (
+            s.claim_failed + s.noise_failed * s.noise_weight,
+            s.claim_turns + s.noise_turns * s.noise_weight,
+        )
+        for s in scores
+    ]
+    failure = cluster_bootstrap(fail_pairs, seed)
+    emitted_w = sum(s.emitted_claim + s.emitted_noise * s.noise_weight for s in scores)
+    matched_w = sum(s.matched_claim for s in scores)
+    unmatched_claim = sum(s.emitted_claim - s.matched_claim for s in scores)
+    unmatched_noise_w = sum(s.emitted_noise * s.noise_weight for s in scores)
+    return {
+        "personas": len(scores),
+        "recall": recall,
+        "failure_rate": failure,
+        "failures_by_reason": dict(sum((s.failures for s in scores), Counter())),
+        "records_emitted_weighted": emitted_w,
+        "records_label_matched_weighted": matched_w,
+        "label_matched_share": (matched_w / emitted_w) if emitted_w else None,
+        "unmatched_claim_records": unmatched_claim,
+        "unmatched_noise_records_weighted": unmatched_noise_w,
+        "update_value": update,
+        "update_slots": sum(s.update_slots for s in scores),
+        "unstated_final_excluded": sum(s.unstated_final for s in scores),
+        "history_violations": sum(s.history_violations for s in scores),
+        "writer_outcomes": dict(sum((s.outcomes for s in scores), Counter())),
+    }
+
+
+def check_floors(
+    summary: dict[str, Any], shuffled_recall: float | None
+) -> dict[str, Any]:
+    """Mechanical pass/fail against the approved floors. Precision is pending the audit."""
+
+    def passes(value: float | None, floor: float, upper: bool) -> bool | None:
+        if value is None:
+            return None
+        return value <= floor if upper else value >= floor
+
+    return {
+        "failure_rate": passes(
+            summary["failure_rate"]["value"], FLOORS["failure_rate_max"], True
+        ),
+        "recall_lower": passes(
+            summary["recall"]["lower"], FLOORS["recall_lower_min"], False
+        ),
+        "update_value_lower": passes(
+            summary["update_value"]["lower"], FLOORS["update_value_lower_min"], False
+        ),
+        "history_preserved": summary["history_violations"] == 0,
+        "shuffled_recall": passes(shuffled_recall, FLOORS["shuffled_recall_max"], True),
+        "supported_precision_lower": None,  # needs the human audit of unmatched records
+    }
+
+
+# --- precision audit -------------------------------------------------------
+
+
+def audit_sample(
+    scores: list[RunScore], size: int = 100, seed: int = 0
+) -> list[dict[str, Any]]:
+    """Seeded sample of unmatched records, shown with the turn text and nothing else.
+
+    Rows keep their stratum privately in `stratum`; the rater file strips it.
+    Fewer than `size` unmatched records: all of them.
+    """
+    rows = [row for s in scores for row in s.unmatched]
+    rows.sort(key=lambda r: r["key"])
+    if len(rows) <= size:
+        return rows
+    return random.Random(f"audit:{seed}").sample(rows, size)
+
+
+def rater_view(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [
+        {
+            "key": r["key"],
+            "turn_text": r["turn_text"],
+            "claimed": f"{r['subject']} / {r['predicate']} / {r['object']}",
+            "supported": "",
+        }
+        for r in rows
+    ]
+
+
+def precision_estimate(
+    scores: list[RunScore], labels: dict[str, bool], rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Supported precision = (label-matched + supported share of unmatched) / emitted.
+
+    The supported share is estimated per stratum (claim turns, non-claim turns)
+    from the audited rows, then scaled to that stratum's weighted size.
+    """
+    emitted_w = sum(s.emitted_claim + s.emitted_noise * s.noise_weight for s in scores)
+    if emitted_w == 0:
+        return {"value": None, "note": "no records emitted"}
+    matched_w = sum(s.matched_claim for s in scores)
+    sizes = {
+        "claim": sum(s.emitted_claim - s.matched_claim for s in scores),
+        "noise": sum(s.emitted_noise * s.noise_weight for s in scores),
+    }
+    if sum(sizes.values()) == 0:
+        return {"value": None, "note": "no unmatched records; reported, not a pass"}
+    stratum_of = {r["key"]: r["stratum"] for r in rows}
+    supported_w = 0.0
+    for stratum, size in sizes.items():
+        graded = [
+            labels[k] for k, st in stratum_of.items() if st == stratum and k in labels
+        ]
+        if size and not graded:
+            return {"value": None, "note": f"no audited records in stratum {stratum}"}
+        if graded:
+            supported_w += size * (sum(graded) / len(graded))
+    return {"value": (matched_w + supported_w) / emitted_w, "audited": len(labels)}
+
+
+# --- controls --------------------------------------------------------------
+
+
+def shuffled_source(
+    sample: Sample, predictions: dict[str, Prediction], seed: int = 0
+) -> dict[str, list[ExtractedBelief]]:
+    """Each turn is compared with the records another sampled turn produced."""
+    text_of = {t["turn_id"]: t["text"] for t in sample.run.turns}
+    ids = sample.turn_ids
+    if len(ids) < 2:
+        return {}
+    offset = random.Random(f"shuffle:{seed}:{sample.run.seed}").randrange(1, len(ids))
+    parsed = {i: parse_prediction(predictions[i], text_of[i]).records for i in ids}
+    return {ids[k]: parsed[ids[(k + offset) % len(ids)]] for k in range(len(ids))}
+
+
+class NoisyExtractor:
+    """Wraps an extractor and damages its answers, seeded. For control runs only."""
+
+    def __init__(
+        self,
+        inner: Any,
+        *,
+        drop: float = 0.3,
+        wrong_value: float = 0.1,
+        fail: float = 0.0,
+        seed: int = 0,
+    ):
+        self.inner = inner
+        self.drop, self.wrong_value, self.fail = drop, wrong_value, fail
+        self.rng = random.Random(f"noisy:{seed}")
+        self.name = f"noisy({inner.name})"
+
+    def aim(self, turn_id: str) -> None:
+        if hasattr(self.inner, "aim"):
+            self.inner.aim(turn_id)
+
+    async def extract(self, turn_text: str) -> str:
+        if self.rng.random() < self.fail:
+            raise ExtractionError(FailureReason.TIMEOUT)
+        data = json.loads(await self.inner.extract(turn_text))
+        kept = []
+        for record in data.get("beliefs", []):
+            if self.rng.random() < self.drop:
+                continue
+            if self.rng.random() < self.wrong_value:
+                record = {**record, "object": record["object"] + " elsewhere"}
+            kept.append(record)
+        return json.dumps({"beliefs": kept})
+
+
+# --- driver ----------------------------------------------------------------
+
+
+async def evaluate(
+    runs: list[Run],
+    extractor_for: Callable[[Run], Extractor],
+    *,
+    seed: int = 0,
+    max_calls: int | None = None,
+    on_turn: Callable[[str, Prediction], None] | None = None,
+    with_shuffled: bool = True,
+) -> dict[str, Any]:
+    """Predict, score, replay and aggregate. `extractor_for` builds one extractor per run."""
+    samples = [sample_run(run, seed) for run in runs]
+    calls = [0]
+    scores: list[RunScore] = []
+    shuffled_scores: list[RunScore] = []
+    for sample in samples:
+        extractor = extractor_for(sample.run)
+        predictions = await predict(
+            sample, extractor, max_calls=max_calls, on_turn=on_turn, counter=calls
+        )
+        score = score_run(sample, predictions)
+        await score_replay(sample, predictions, score)
+        scores.append(score)
+        if with_shuffled:
+            shuffled_scores.append(
+                score_run(
+                    sample,
+                    predictions,
+                    gold_source=shuffled_source(sample, predictions, seed),
+                )
+            )
+    summary = aggregate(scores, seed)
+    shuffled = (
+        aggregate(shuffled_scores, seed)["recall"]["value"] if with_shuffled else None
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "calls_made": calls[0],
+        "sample": project_calls(samples),
+        "summary": summary,
+        "shuffled_recall": shuffled,
+        "floors": check_floors(summary, shuffled),
+        "scores": scores,
+        "samples": samples,
+    }
+
+
+def record_of(result: dict[str, Any], **meta: Any) -> dict[str, Any]:
+    """The JSON-safe run record (no per-turn text)."""
+    return {
+        **meta,
+        "schema_version": result["schema_version"],
+        "calls_made": result["calls_made"],
+        "sample": result["sample"],
+        "summary": result["summary"],
+        "shuffled_recall": result["shuffled_recall"],
+        "floors": result["floors"],
+    }
+
+
+# --- CLI -------------------------------------------------------------------
+
+
+def _controls(runs: list[Run], seed: int) -> dict[str, Any]:
+    def oracle(run: Run) -> Extractor:
+        return gold.OracleExtractor(run)  # type: ignore[return-value]
+
+    def noisy(run: Run) -> Extractor:
+        return NoisyExtractor(gold.OracleExtractor(run), seed=seed)  # type: ignore[arg-type]
+
+    out = {}
+    for label, factory in (("oracle", oracle), ("noisy", noisy)):
+        result = asyncio.run(evaluate(runs, factory, seed=seed))
+        out[label] = record_of(result, arm=label)
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("command", choices=["plan", "controls"])
+    parser.add_argument(
+        "--split", default="tune", choices=["dev", "tune", "validation"]
+    )
+    parser.add_argument("--horizon", default="6m")
+    parser.add_argument("--count", type=int, default=12)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--out", help="write the JSON record here")
+    args = parser.parse_args(argv)
+
+    with tempfile.TemporaryDirectory() as scratch:
+        runs = gold._generate_panel(args.split, args.horizon, args.count, Path(scratch))
+        samples = [sample_run(run, args.seed) for run in runs]
+        payload: dict[str, Any] = {
+            "split": args.split,
+            "horizon": args.horizon,
+            "seeds": [r.seed for r in runs],
+            "plan": project_calls(samples),
+        }
+        if args.command == "controls":
+            payload["controls"] = _controls(runs, args.seed)
+    text = json.dumps(payload, indent=1, default=str)
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
