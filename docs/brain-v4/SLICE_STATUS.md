@@ -63,7 +63,10 @@ The slice 4 flag is to be tested without a model (D-102); the
 [passed](results/slice-04/no-model/RESULTS.md). Aniket chose to keep the flag
 off and close slice 4 (D-104). The same wording check then
 [failed on both local models](results/slice-04/appraisal-prompt/RESULTS.md#local-models)
-(D-105): they mostly or always return the prompt's example answer.
+(D-105): they mostly or always return the prompt's example answer. A follow-up
+check with a prompt that has no example (D-106) was not completed and was
+retired on 2026-12-15. D-107 replaces the generative appraisal prompt with a
+typed encoder (#230), so the slice 4 flag stays off and the prompt route stops.
 
 ## Conflicts and preservation notes
 

@@ -6,11 +6,11 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: D-106 run on home-gpu or starting first Phase A Mind-on-a-Chip slice (#230–#262); target architecture locked in D-107
+blocked_on: Aniket's go-ahead on the first Phase A slice (#231, slices 7-8, chosen 2026-12-15); target architecture locked in D-107. D-106 retired.
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
-last_updated: 2026-12-08
-last_agent: antigravity
+last_updated: 2026-12-15
+last_agent: claude
 ```
 
 ## What this cycle is
@@ -132,3 +132,5 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-03 | claude | 04 | Local-model wording check (D-105), 480 calls on the GPU computer: both models fail. `qwen2.5:3b` returned the prompt's example answer on 240 of 240 readings, `llama3.2:3b` on 151. Raw replies were not saved; the check now saves them and counts copies. Flag stays off. |
 | 2026-12-06 | antigravity | 04+ | Locked 117-decision Mind-on-a-Chip specification (D-107) via `/grill-me` + two `gpt-6.2-sol` Codex audits, filed 33 parent issues (`#230`–`#262`) and 33 verbatim Q&A sub-issues (`#263`–`#295`), and removed `.github/workflows/links.yml` + `backend/tests/test_links_workflow.py` (D-108). |
 | 2026-12-08 | antigravity | 04+ | Completed full-repo & 2026-tooling re-audit across 4 specialized `research` auditors + `codex exec -m gpt-6-luna` (plus JSON vs Protobuf `#296`), deduplicated against `#1`–`#306`, filed 20 new issues (`#297`–`#316`) + 3 addenda (`#296`, `#226`, `#253`), and logged `/grill-me` decisions `D-109` and `D-110`. |
+| 2026-12-12 | claude, antigravity | repo | 18 PRs merged to `main` (#317 to #334): audit and reliability fixes (auth key, NATS inbox, mesh handlers, consolidation ack, cortisol burst, persona temperament, ClaudeCodeClient reaping, vision frames, storage recall and decay, Rust fallback, `/ready`, eval and lifesim bugs, stdlib JSON codec, image and ruff config, frozen-test timeout). 9 issues closed (#221, #223, #224, #226, #229, #301, #302, #305, #306). CI green on `dd60ac7c`. Which parts of #307 to #316 remain open has not been checked. |
+| 2026-12-15 | claude | 04+ | D-106 retired (Aniket: "Retire it now"): the candidate-prompt check was never copied off the GPU computer, which is offline, and D-107 replaces the prompt route with a typed encoder (#230). No result recorded. State files synced to D-107 to D-110 and the 12-12 merges. Next: #231 (slices 7-8), chosen by Aniket the same day. 88 issues open. |

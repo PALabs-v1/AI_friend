@@ -87,3 +87,7 @@ Do not turn `APPRAISAL_USER_FEELING_ENABLED` on with `llama3.2:3b`: it reads hos
 240 calls for each model, none retried or lost, under 2 minutes each, on the Linux GPU computer with the model fully on the GPU. Ollama 0.33.2, `/api/chat`, the app's options (temperature 0.7, `top_p` 0.9, `num_predict` 128, `num_ctx` 8192), clean checkout of `31a1cca2`, empty env file. Readings, model digests and request options: [`results-llama3.2-3b.json`](results-llama3.2-3b.json), [`results-qwen2.5-3b.json`](results-qwen2.5-3b.json). The research archive folder `brain-v4-appraisal-local-check-2026-12-03` holds the log, `verify.py` (recomputes the counts without importing the repo; it agreed) and `echo.py` (the copy counts).
 
 To run it again, from `backend/`: `AI_FRIEND_ENV_PATH=<empty file> python -m evals.appraisal_feeling --provider ollama --model qwen2.5:3b --out <new file>`.
+
+### Candidate without the example (D-106): not completed
+
+A second check, the app's prompt beside a candidate that has no example answer, was started on 2026-12-03 on both local models (480 calls). Its output files were not copied off the GPU computer before that machine went offline, so there is no result here. D-106 was retired on 2026-12-15 because D-107 replaces the prompt route with a typed encoder (#230). The app's prompt was not changed. The check is still in the code as `--plan no-example`.

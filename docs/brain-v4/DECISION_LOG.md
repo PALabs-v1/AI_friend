@@ -841,6 +841,8 @@ D-105 found both local models copying the example JSON at the end of the apprais
 
 **Pass rule, set before the run:** the D-101 rule applied to the candidate, each model judged on its own. A message with fewer than 3 readable replies after 3 attempts each means no verdict for that model. Passing does not change the app: that is a further decision.
 
+**Outcome (2026-12-15, Aniket: "Retire it now"):** not completed, and retired. The 480-call run was started on 2026-12-03 and its output files stayed on the GPU computer. They were never copied to the research archive, and that machine has been offline since. No result is recorded and none is claimed: the monitor only showed that the `llama3.2:3b` job exited with code 1, which does not say whether every call was readable or whether the job crashed. D-107 replaces the generative JSON appraisal prompt with a typed encoder (#230), so the prompt route is no longer the plan. `--plan no-example` stays in `evals/appraisal_feeling.py` and its tests. If the GPU computer comes back, the files in `/data/slice4/prompt-check/` (`candidate-*.json`, `candidate-job.log`, `candidate-*.err`) can still be read and added here; that needs no new model call.
+
 ---
 
 ## D-107: Mind-on-a-Chip (Brain V4+) architectural specification locked (`#230`–`#295`)
