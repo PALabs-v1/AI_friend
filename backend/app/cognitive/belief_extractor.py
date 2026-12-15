@@ -179,16 +179,27 @@ class LLMBeliefExtractor:
         self.calls = 0
 
     async def _ask(
-        self, prompt: str, role: ModelRole, model: str | None, budget: int
+        self, prompt: str, *, model: str | None, budget: int, verifying: bool
     ) -> str:
+        """One model call. The role is named at each call site (the role gate
+        in tests/test_model_role_routing.py reads the call, not a variable)."""
         self.calls += 1
+        options = {"num_predict": budget, "temperature": 0}
         try:
-            reply = await self.llm.generate(
-                prompt,
-                model=model,
-                options_override={"num_predict": budget, "temperature": 0},
-                role=role,
-            )
+            if verifying:
+                reply = await self.llm.generate(
+                    prompt,
+                    model=model,
+                    options_override=options,
+                    role=ModelRole.EVALUATION,
+                )
+            else:
+                reply = await self.llm.generate(
+                    prompt,
+                    model=model,
+                    options_override=options,
+                    role=ModelRole.INTERPRETATION,
+                )
         except TimeoutError as error:
             raise ExtractionError(FailureReason.TIMEOUT, str(error)[:120]) from error
         except asyncio.CancelledError:
@@ -202,9 +213,9 @@ class LLMBeliefExtractor:
     async def extract(self, turn_text: str) -> str:
         raw = await self._ask(
             build_extract_prompt(turn_text),
-            ModelRole.INTERPRETATION,
-            self.model,
-            EXTRACT_TOKEN_BUDGET,
+            model=self.model,
+            budget=EXTRACT_TOKEN_BUDGET,
+            verifying=False,
         )
         if self.variant == "A":
             return raw
@@ -227,9 +238,9 @@ class LLMBeliefExtractor:
             return raw
         verdict_raw = await self._ask(
             build_verify_prompt(turn_text, candidates),
-            ModelRole.EVALUATION,
-            self.verify_model,
-            VERIFY_TOKEN_BUDGET,
+            model=self.verify_model,
+            budget=VERIFY_TOKEN_BUDGET,
+            verifying=True,
         )
         verdict = _first_object(verdict_raw)
         supported = verdict.get("supported") if verdict else None
