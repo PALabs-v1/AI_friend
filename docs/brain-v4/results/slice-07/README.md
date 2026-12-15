@@ -1,6 +1,6 @@
 # Slice 7: belief writer, extractor and eval built (flag off, no model run)
 
-Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **No model call has been made and nothing is measured.** The extractor and the eval harness are now built too (below) but are not wired into the running system, so with the flag on the writer still logs once and writes nothing. Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
+Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **No model call has been made and nothing is measured.** The extractor and the eval harness are now built too (below) and the backend builds the extractor when `BELIEF_WRITER_ENABLED` is on (default off, so no extra model call by default). Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
 
 ## What exists
 
@@ -32,7 +32,8 @@ These were open items in the plan. Each is pinned by a test; Aniket can reverse 
 | LLM extractor: variant A (one `INTERPRETATION` call) and B (plus one `EVALUATION` verification call that names the supported candidates; unread verifier reply keeps nothing). Prompt describes the schema in prose with no example answer (D-105), fences the turn as data. Transport errors map to `timeout` / `llm_error`. | `backend/app/cognitive/belief_extractor.py` |
 | Gold loader, counter, oracle replay | `backend/evals/belief_gold.py` |
 | Harness: seeded sampling, frozen matching rules, metrics, cluster bootstrap, precision audit, controls, run record | `backend/evals/belief_eval.py` |
-| Gate tests, fake models only (20 + 10 + 32) | `tests/test_belief_extractor.py`, `test_belief_gold.py`, `test_belief_eval.py` |
+| Backend wiring: `CognitiveService` builds `LLMBeliefExtractor` over the shared LLM service only when the flag is on; settings `BELIEF_EXTRACTOR_VARIANT` (default `A`) and `BELIEF_EXTRACTOR_MODEL` (empty: the service default) | `backend/app/cognitive/core.py`, `backend/app/config.py` |
+| Gate tests, fake models only (23 + 10 + 35) | `tests/test_belief_extractor.py`, `test_belief_gold.py`, `test_belief_eval.py` |
 
 Reproduce (no model): `cd backend && python -m evals.belief_gold counts --split validation --horizon 1y --count 12`, then `python -m evals.belief_eval plan|controls --split tune --horizon 6m --count 12`.
 
@@ -60,11 +61,11 @@ Call projection (tune 6m, 12 personas): 1,509 calls for A, at most 3,018 for B. 
 
 ## What is not built
 
-- A real extractor run. Needs Aniket's go-ahead (D-075) and the 20-turn timing run first (stop if the projection exceeds 14,400 calls, D-065). The model client wiring for the run (progress log, budget guard exist in `predict`) is written at that point.
+- A real extractor run. Aniket approved model calls on the GPU computer on 2026-12-15 ("use home gpu"); the GPU was busy with another project's training, so the 20-turn timing run (`python -m evals.belief_eval timing --approved-by ... --ollama-url ... --model ...`, at most 20 calls) waits for it. Then the tune tournament (stop if the projection exceeds 14,400 calls, D-065). The model client wiring for the run (progress log, budget guard exist in `predict`) is written at that point.
 - The precision audit rating (100 records for Aniket, 30 for a second rater). The harness writes the rater file and combines labels; no one has rated.
 - Slice 8 beyond step 1 (D-112 built the read-side block): joining assertion ids to snippets before ranking, cache invalidation.
 - Anything in #231 beyond the approved plan: bitemporal `valid_at` and `known_at`, `person_id` audience slots. Those wait for #233, #235 and #252.
 
 ## Restart
 
-Nothing changes for a running system: the flag is off. To try it later: set `BELIEF_WRITER_ENABLED=true` and pass a `LLMBeliefExtractor` to the writer (core.py does not construct one yet), then restart the backend.
+Nothing changes for a running system: the flag is off. To try it: set `BELIEF_WRITER_ENABLED=true` (optionally `BELIEF_EXTRACTOR_VARIANT` and `BELIEF_EXTRACTOR_MODEL`), then restart the backend. Each finalized user turn then costs one extra model call (two for variant B), in the background. Do not turn it on before the timing run and the floors are measured.

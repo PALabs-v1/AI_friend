@@ -35,6 +35,7 @@ from ..state.working_memory_store import WorkingMemoryStore
 from ..state.workspace_store import SQLiteWorkspaceStore
 from .action import ActionService
 from .appraisal import AppraisalEngine, AppraisalVector
+from .belief_extractor import LLMBeliefExtractor
 from .belief_writer import BeliefWriter
 from .decision import DecisionService
 from .external_action import ExternalActionDispatcher
@@ -92,9 +93,17 @@ class CognitiveService:
         self.temporal_memory_store = TemporalMemoryStore(
             getattr(Config, "TEMPORAL_MEMORY_DB_PATH", None) or temporal_db_path
         )
-        # Slice 7: no extractor ships yet, so with BELIEF_WRITER_ENABLED on the
-        # writer logs once and writes nothing. Flag off it is never called.
-        self.belief_writer = BeliefWriter(self.temporal_memory_store)
+        # Slice 7: with BELIEF_WRITER_ENABLED on, an LLM extractor reads each
+        # finalized user turn. Flag off there is no extractor and the writer is
+        # never called, so no model call is added.
+        belief_extractor = None
+        if getattr(Config, "BELIEF_WRITER_ENABLED", False):
+            belief_extractor = LLMBeliefExtractor(
+                llm_service,
+                variant=Config.BELIEF_EXTRACTOR_VARIANT,
+                model=Config.BELIEF_EXTRACTOR_MODEL or None,
+            )
+        self.belief_writer = BeliefWriter(self.temporal_memory_store, belief_extractor)
         self.learning_governor = LearningGovernor()
         self.provider_capability_negotiator = ProviderCapabilityNegotiator()
         self.external_action_dispatcher = ExternalActionDispatcher()

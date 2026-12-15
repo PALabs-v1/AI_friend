@@ -251,9 +251,15 @@ class AppSettings(BaseSettings):
 
     # Slice 7 (D-065): write the persistent facts each USER_MESSAGE turn states
     # into the temporal belief store, with supersession. Off: no extra model
-    # call and the temporal database is untouched. It does nothing until an
-    # extractor is configured (none ships yet).
+    # call and the temporal database is untouched. On: the composition root
+    # builds an `LLMBeliefExtractor` over the shared LLM service (D-113).
     BELIEF_WRITER_ENABLED: bool = False
+    # Tournament arm (prereg slice 07): "A" one call per turn, "B" adds a
+    # verification call. A is the default; B must beat it by the preregistered
+    # margins before it is used.
+    BELIEF_EXTRACTOR_VARIANT: str = "A"
+    # Model tag for the extractor; empty uses the LLM service's own default.
+    BELIEF_EXTRACTOR_MODEL: str = ""
 
     # Slice 8 (D-023, D-112): put the user's current facts, read from the
     # temporal belief store at an explicit time, into the chat prompt, answer

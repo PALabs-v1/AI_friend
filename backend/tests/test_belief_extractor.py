@@ -251,3 +251,45 @@ async def test_a_good_reply_is_written_and_a_bad_one_is_logged_with_its_reason(s
         turn_text=TURN, turn_id="t3", session_id="s1", turn_time=now + 2
     )
     assert report.failed is not None and report.failed.reason is FailureReason.LLM_ERROR
+
+
+# --- composition root ------------------------------------------------------
+
+
+def _service(llm):
+    from app.cognitive.core import CognitiveService
+
+    return CognitiveService(llm_service=llm, memory_store=None, graph_db=None)
+
+
+def test_flag_off_builds_no_extractor_and_adds_no_model_call(monkeypatch):
+    from app.config import Config
+
+    monkeypatch.setattr(Config, "BELIEF_WRITER_ENABLED", False)
+    llm = FakeLLM(extract="{}")
+    service = _service(llm)
+
+    assert service.belief_writer.extractor is None
+    assert llm.calls == []
+
+
+def test_flag_on_builds_the_configured_extractor_over_the_shared_llm(monkeypatch):
+    from app.config import Config
+
+    monkeypatch.setattr(Config, "BELIEF_WRITER_ENABLED", True)
+    monkeypatch.setattr(Config, "BELIEF_EXTRACTOR_VARIANT", "B")
+    monkeypatch.setattr(Config, "BELIEF_EXTRACTOR_MODEL", "m-test")
+    llm = FakeLLM(extract="{}")
+    extractor = _service(llm).belief_writer.extractor
+
+    assert isinstance(extractor, be.LLMBeliefExtractor)
+    assert extractor.llm is llm and extractor.variant == "B"
+    assert extractor.model == "m-test"
+
+
+def test_an_empty_model_setting_defers_to_the_llm_service_default(monkeypatch):
+    from app.config import Config
+
+    monkeypatch.setattr(Config, "BELIEF_WRITER_ENABLED", True)
+    monkeypatch.setattr(Config, "BELIEF_EXTRACTOR_MODEL", "")
+    assert _service(FakeLLM()).belief_writer.extractor.model is None
