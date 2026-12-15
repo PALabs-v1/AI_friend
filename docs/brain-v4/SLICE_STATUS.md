@@ -68,6 +68,11 @@ check with a prompt that has no example (D-106) was not completed and was
 retired on 2026-12-15. D-107 replaces the generative appraisal prompt with a
 typed encoder (#230), so the slice 4 flag stays off and the prompt route stops.
 
+Slice 7 (D-111, 2026-12-15): the deterministic half of the belief writer is
+built behind `BELIEF_WRITER_ENABLED` (off) with gate tests and no model call.
+No extractor ships, so the flag writes nothing yet; no floor is measured. See
+[results/slice-07/README.md](results/slice-07/README.md).
+
 ## Conflicts and preservation notes
 
 - Resolved 2026-12-01 (D-076): temporal memory is wired in slices 7 and 8, not

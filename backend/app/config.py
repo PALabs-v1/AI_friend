@@ -249,6 +249,12 @@ class AppSettings(BaseSettings):
     # mood. False keeps the mood-as-bias path byte-identical.
     AFFECT_USER_INPUT_ENABLED: bool = False
 
+    # Slice 7 (D-065): write the persistent facts each USER_MESSAGE turn states
+    # into the temporal belief store, with supersession. Off: no extra model
+    # call and the temporal database is untouched. It does nothing until an
+    # extractor is configured (none ships yet).
+    BELIEF_WRITER_ENABLED: bool = False
+
     # D-100: the System 2 appraisal prompt scores `goal_congruence` as how
     # things are going for the user (hostility still negative), not as whether
     # the message is friendly, which read bad news as positive. False keeps

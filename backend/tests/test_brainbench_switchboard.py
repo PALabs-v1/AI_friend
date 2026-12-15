@@ -33,6 +33,7 @@ def test_registry_has_exact_arms_and_runnability_is_derived(monkeypatch):
         "+consolidation",
         "+mood-style",
         "+appraisal-feeling",
+        "+belief-writer",
         "all",
     }
     assert resolve_arm("baseline").overrides == {}
@@ -47,6 +48,10 @@ def test_registry_has_exact_arms_and_runnability_is_derived(monkeypatch):
     monkeypatch.setattr(Config, "MEMORY_TEMPORAL_TRUTH_ENABLED", False, raising=False)
     assert is_runnable(planned)
     assert resolve_arm("+temporal") == planned
+    # Slice 7: a V4 arm on a real flag, so it runs and `all` does not carry it.
+    writer = ARMS["+belief-writer"]
+    assert writer.overrides == {"BELIEF_WRITER_ENABLED": True}
+    assert is_runnable(writer) and "BELIEF_WRITER_ENABLED" not in ARMS["all"].overrides
 
 
 def test_bad_field_value_is_refused_and_unknown_arm_lists_names():

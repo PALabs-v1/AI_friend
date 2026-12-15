@@ -35,6 +35,7 @@ from ..state.working_memory_store import WorkingMemoryStore
 from ..state.workspace_store import SQLiteWorkspaceStore
 from .action import ActionService
 from .appraisal import AppraisalEngine, AppraisalVector
+from .belief_writer import BeliefWriter
 from .decision import DecisionService
 from .external_action import ExternalActionDispatcher
 from .identity import IdentityManager
@@ -91,6 +92,9 @@ class CognitiveService:
         self.temporal_memory_store = TemporalMemoryStore(
             getattr(Config, "TEMPORAL_MEMORY_DB_PATH", None) or temporal_db_path
         )
+        # Slice 7: no extractor ships yet, so with BELIEF_WRITER_ENABLED on the
+        # writer logs once and writes nothing. Flag off it is never called.
+        self.belief_writer = BeliefWriter(self.temporal_memory_store)
         self.learning_governor = LearningGovernor()
         self.provider_capability_negotiator = ProviderCapabilityNegotiator()
         self.external_action_dispatcher = ExternalActionDispatcher()
@@ -167,6 +171,7 @@ class CognitiveService:
             learning_governor=self.learning_governor,
             provider_capability_negotiator=self.provider_capability_negotiator,
             external_action_dispatcher=self.external_action_dispatcher,
+            belief_writer=self.belief_writer,
         )
         self.action.publish_cb = self.publish
         self.surfaced_memories = []

@@ -395,6 +395,85 @@ class TemporalMemoryStore:
                 self._connection.rollback()
                 raise
 
+    async def log_belief_extraction(
+        self,
+        *,
+        turn_id: str,
+        session_id: str,
+        kind: str,
+        reason: str,
+        detail: str = "",
+    ) -> None:
+        """Append one belief-writer failure row (slice 7).
+
+        The table is created on first use, not in `_initialize_schema`, so a
+        database that never ran the writer stays byte-identical to one built
+        before the writer existed.
+        """
+        await asyncio.to_thread(
+            self._log_belief_extraction_sync,
+            turn_id,
+            session_id,
+            kind,
+            reason,
+            detail,
+        )
+
+    def _log_belief_extraction_sync(
+        self, turn_id: str, session_id: str, kind: str, reason: str, detail: str
+    ) -> None:
+        with self._lock:
+            try:
+                self._begin_write()
+                self._connection.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS belief_extraction_log (
+                        log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        turn_id TEXT NOT NULL,
+                        session_id TEXT NOT NULL,
+                        kind TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        detail TEXT NOT NULL,
+                        logged_at REAL NOT NULL
+                    )
+                    """
+                )
+                self._connection.execute(
+                    """
+                    INSERT INTO belief_extraction_log (
+                        turn_id, session_id, kind, reason, detail, logged_at
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (turn_id, session_id, kind, reason, detail, time.time()),
+                )
+                self._connection.commit()
+            except sqlite3.Error as error:
+                self._connection.rollback()
+                self._raise_sqlite_error(error)
+            except BaseException:
+                self._connection.rollback()
+                raise
+
+    async def list_belief_extraction_log(self) -> list[dict[str, object]]:
+        """Return every logged writer failure, oldest first."""
+        return await asyncio.to_thread(self._list_belief_extraction_log_sync)
+
+    def _list_belief_extraction_log_sync(self) -> list[dict[str, object]]:
+        with self._lock:
+            try:
+                rows = self._connection.execute(
+                    "SELECT name FROM sqlite_master "
+                    "WHERE type = 'table' AND name = 'belief_extraction_log'"
+                ).fetchall()
+                if not rows:
+                    return []
+                rows = self._connection.execute(
+                    "SELECT * FROM belief_extraction_log ORDER BY log_id"
+                ).fetchall()
+            except sqlite3.Error as error:
+                self._raise_sqlite_error(error)
+        return [dict(row) for row in rows]
+
     async def store_procedure(self, record: ProcedureRecord) -> str:
         """Persist a learned procedure and return its stable identifier."""
         return await asyncio.to_thread(self._store_procedure_sync, record)

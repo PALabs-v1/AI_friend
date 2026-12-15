@@ -86,12 +86,26 @@ ARMS: dict[str, Arm] = {
         "Appraisal scores how things are going for the user",
         "4c",
     ),
+    # Brain V4 slice 7. A V4 arm, so `all` skips it. It writes nothing until
+    # an extractor is configured (none ships yet), so it only does anything
+    # on a tier with a model.
+    "+belief-writer": Arm(
+        "+belief-writer",
+        {"BELIEF_WRITER_ENABLED": True},
+        "Write the facts each user turn states into the temporal belief store",
+        "7",
+    ),
     "all": Arm("all", {}, "All planned V3 mechanisms"),
 }
 
 # `+` arms that are not part of the V3 `all` union.
 _NOT_IN_ALL = frozenset(
-    {"+reappraisal-weight-learning", "+mood-style", "+appraisal-feeling"}
+    {
+        "+reappraisal-weight-learning",
+        "+mood-style",
+        "+appraisal-feeling",
+        "+belief-writer",
+    }
 )
 
 

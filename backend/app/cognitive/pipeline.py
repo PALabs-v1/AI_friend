@@ -91,6 +91,7 @@ class CognitivePipeline:
         learning_governor=None,
         provider_capability_negotiator=None,
         external_action_dispatcher=None,
+        belief_writer=None,
     ):
         self.perception = perception
         self.appraisal = appraisal
@@ -112,6 +113,50 @@ class CognitivePipeline:
         self.learning_governor = learning_governor
         self.provider_capability_negotiator = provider_capability_negotiator
         self.external_action_dispatcher = external_action_dispatcher
+        # Slice 7: `BeliefWriter` and the background tasks it spawns. Kept in
+        # a set so a task is not garbage collected before it finishes.
+        self.belief_writer = belief_writer
+        self._belief_tasks: set[asyncio.Task] = set()
+
+    def _schedule_belief_write(
+        self,
+        event,
+        raw_event: dict[str, Any],
+        session_state: "SessionState | None",
+        workspace: WorkspaceSnapshotLike | None,
+        is_spec: bool,
+    ) -> None:
+        """Write the turn's persistent facts in the background (slice 7).
+
+        Not awaited: reply latency does not change. Only finalized USER_MESSAGE
+        turns, all intents (the reflection filter below would skip
+        `share_fact`). Flag off, or no writer, schedules nothing.
+        """
+        if self.belief_writer is None or not Config.BELIEF_WRITER_ENABLED:
+            return
+        if event.event_type != "USER_MESSAGE" or is_spec:
+            return
+        if raw_event.get("is_partial") or not event.raw_content:
+            return
+        turn_id = session_state.turn_id if session_state is not None else None
+        if not turn_id:
+            return
+        session_id = getattr(workspace, "session_id", None) or "default"
+        task = asyncio.create_task(
+            self._run_belief_write(event.raw_content, turn_id, str(session_id))
+        )
+        self._belief_tasks.add(task)
+        task.add_done_callback(self._belief_tasks.discard)
+
+    async def _run_belief_write(self, text: str, turn_id: str, session_id: str) -> None:
+        try:
+            await self.belief_writer.write_turn(
+                turn_text=text, turn_id=turn_id, session_id=session_id
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("belief writer failed for turn %s", turn_id)
 
     async def _persist_turn_session(
         self,
@@ -924,6 +969,7 @@ class CognitivePipeline:
             state_snapshot,
             full_response,
         )
+        self._schedule_belief_write(event, raw_event, session_state, workspace, is_spec)
         if reflection_event is not None:
             yield reflection_event
         stage_times["stage_10_learning_ms"] = (time.perf_counter() - t_start) * 1000.0
