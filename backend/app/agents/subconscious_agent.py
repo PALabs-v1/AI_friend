@@ -241,7 +241,9 @@ class SubconsciousAgent(BaseAgent):
         self._someone_connected = connected
 
         if connected and not was_connected:
-            pending = proactive_queue.pop_all(self.state_service.db_path)
+            pending = await asyncio.to_thread(
+                proactive_queue.pop_all, self.state_service.db_path
+            )
             for encoded in pending:
                 try:
                     thought = ProactiveThought(**json.loads(encoded))
@@ -456,7 +458,8 @@ class SubconsciousAgent(BaseAgent):
                     "connected; queuing for reconnect: '%s'",
                     candidate.text,
                 )
-                proactive_queue.enqueue(
+                await asyncio.to_thread(
+                    proactive_queue.enqueue,
                     self.state_service.db_path,
                     json.dumps(
                         {

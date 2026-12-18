@@ -11,6 +11,7 @@ State updates: ALMA mood-pull + exponential decay (Gebhard, 2005)
 """
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -1180,7 +1181,7 @@ class StateService:
 
         # 2. Try SQLite
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
                 conn.row_factory = sqlite3.Row
                 cursor = conn.cursor()
                 cursor.execute(

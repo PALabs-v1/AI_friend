@@ -16,6 +16,7 @@ never needs to touch — or lock — the affect row `StateService` owns.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -57,7 +58,7 @@ class AdaptiveWeightsStore:
 
     def _load_sync(self, agent_name: str, weight_key: str) -> dict[str, float] | None:
         try:
-            with sqlite3.connect(self.db_path) as conn:
+            with contextlib.closing(sqlite3.connect(self.db_path)) as conn:
                 cursor = conn.execute(
                     "SELECT weights_json FROM adaptive_weights "
                     "WHERE agent_name = ? AND weight_key = ?",

@@ -75,7 +75,12 @@ class ConversationHistoryStore:
                 return
 
             # Use statement_cache_size=0 for pgbouncer compatibility
-            self.pool = await asyncpg.create_pool(dsn=self.dsn, statement_cache_size=0)
+            self.pool = await asyncpg.create_pool(
+                dsn=self.dsn,
+                statement_cache_size=0,
+                min_size=Config.POSTGRES_POOL_MIN_SIZE,
+                max_size=Config.POSTGRES_POOL_MAX_SIZE,
+            )
             logger.info("Connected to Database via asyncpg.")
 
             # Run schema migration for sessions table in PostgreSQL

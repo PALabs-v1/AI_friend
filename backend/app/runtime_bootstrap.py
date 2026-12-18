@@ -188,57 +188,6 @@ async def _ensure_database_schema() -> None:
 
     try:
         await conn.execute(schema_sql)
-
-        # Conversation and identity tables are required by ConversationHistoryStore.
-        await conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS sessions (
-                id UUID PRIMARY KEY,
-                started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                ended_at TIMESTAMP WITH TIME ZONE,
-                metadata JSONB,
-                trust_benevolence DOUBLE PRECISION DEFAULT 0.5,
-                trust_competence DOUBLE PRECISION DEFAULT 0.5,
-                trust_integrity DOUBLE PRECISION DEFAULT 0.5
-            );
-            """
-        )
-        # Bring a sessions table made by an older bootstrap up to schema.sql
-        # (#308): ConversationHistoryStore reads and writes these columns.
-        for column in ("trust_benevolence", "trust_competence", "trust_integrity"):
-            await conn.execute(
-                f"ALTER TABLE sessions ADD COLUMN IF NOT EXISTS {column} "  # nosec B608 - column is one of three fixed names above
-                "DOUBLE PRECISION DEFAULT 0.5"
-            )
-        await conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS messages (
-                id UUID PRIMARY KEY,
-                session_id UUID REFERENCES sessions(id) ON DELETE CASCADE,
-                role VARCHAR(50) NOT NULL,
-                content TEXT NOT NULL,
-                timestamp TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                consolidated BOOLEAN DEFAULT FALSE
-            );
-            """
-        )
-        # Migration: add consolidated column to existing tables if it does not already exist
-        await conn.execute(
-            """
-            ALTER TABLE messages ADD COLUMN IF NOT EXISTS consolidated BOOLEAN DEFAULT FALSE;
-            """
-        )
-        await conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS agent_configs (
-                id INTEGER PRIMARY KEY,
-                personality TEXT,
-                background_history TEXT,
-                evolved_learnings TEXT,
-                updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-            );
-            """
-        )
     finally:
         await conn.close()
 

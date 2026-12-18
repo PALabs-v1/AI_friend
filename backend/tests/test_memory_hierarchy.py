@@ -5,6 +5,7 @@ Validates that the memory store correctly filters by 'wing' and 'room'
 and preserves the 'raw_content' verbatim truth.
 """
 
+import contextlib
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -19,6 +20,8 @@ def mock_pool():
     pool = MagicMock()
     pool.acquire = MagicMock()
     conn = AsyncMock()
+    # asyncpg's transaction() is a plain call returning a context manager.
+    conn.transaction = MagicMock(return_value=contextlib.nullcontext())
     pool.acquire.return_value.__aenter__.return_value = conn
     return pool, conn
 

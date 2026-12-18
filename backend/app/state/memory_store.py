@@ -12,6 +12,7 @@ Base-level activation (simplified):
 """
 
 import asyncio
+import contextlib
 import functools
 import json
 import logging
@@ -34,6 +35,10 @@ from ..utils.background_tasks import spawn_background
 from .memory_ranking import hybrid_rank
 
 logger = logging.getLogger(__name__)
+
+# How many recent memories the dynamic stop words are computed over. Below this
+# the whole table is read, as before (#308).
+STOP_WORD_SAMPLE = 2000
 _MAX_MEMORY_CONTENT_CHARS = 32_768
 _MAX_METADATA_DEPTH = 8
 _MAX_METADATA_ITEMS = 1_000
@@ -660,6 +665,7 @@ class MemoryStore:
         self._l1_cache_max = 256  # entries; evict least-recently-used past this
 
         self._db_stop_words = set()
+        self._write_lock = asyncio.Lock()
         self._last_stop_words_update = 0.0
 
         # P3-6: search_memories's outer except returns [] on any failure, the
@@ -1447,6 +1453,27 @@ class MemoryStore:
                 return [self._mock_embedding_vector() for _ in chunk]
             return [None] * len(chunk)
 
+    @contextlib.asynccontextmanager
+    async def _single_writer(self, conn, content: str, wing: str):
+        """Serialise the check-then-insert for one (content, wing).
+
+        The asyncio lock covers this process. On Postgres an advisory lock,
+        released with the transaction, also covers the other agents that write
+        memories. A UNIQUE constraint needs the existing duplicates removed
+        first, which is a migration (#297), not something to do at start-up.
+        """
+        async with self._write_lock:
+            transaction = getattr(conn, "transaction", None)
+            if self.is_sqlite or not callable(transaction):
+                yield
+                return
+            async with transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                    json.dumps([wing, content]),
+                )
+                yield
+
     async def _prelink_memory_entities(self, content: str) -> list[str]:
         """Entities from the graph whose name literally appears in `content`,
         for the memory's `metadata["entities"]` and Qdrant payload."""
@@ -1460,7 +1487,9 @@ class MemoryStore:
                 "AND toLower($content) CONTAINS toLower(e.name) "
                 "RETURN e.name AS name",
                 {"content": content},
-                use_cache=True,
+                # Keyed on the raw content, so it would never be hit and would
+                # push real beliefs out of the bounded cache (#308).
+                use_cache=False,
             )
             entity_names = [r["name"] for r in entity_records]
             content_lower = content.lower()
@@ -1796,7 +1825,20 @@ class MemoryStore:
             )
 
             vector_str = str(vector)
-            async with self.pool.acquire() as conn:
+            async with (
+                self.pool.acquire() as conn,
+                self._single_writer(conn, content, wing),
+            ):
+                # Looked up again: the embedding and graph calls above take
+                # long enough for another writer to have stored the same thing.
+                existing_id = await self._find_existing_memory(conn, content, wing)
+                if existing_id is not None:
+                    await self._reinforce_memory(
+                        conn, existing_id, importance, current_time
+                    )
+                    self._invalidate_l1_cache()
+                    await self.lexicon.learn_from_text(content)
+                    return True
                 await self._insert_memory_row(
                     conn,
                     memory_id=memory_id,
@@ -1889,13 +1931,18 @@ class MemoryStore:
                     # Postgres pgvector: fetch words appearing in > 10% of memories
                     total = await conn.fetchval("SELECT count(*) FROM memories")
                     if total and total > 50:
-                        cutoff = max(20, int(total * 0.10))
+                        sampled = min(total, STOP_WORD_SAMPLE)
+                        cutoff = max(20, int(sampled * 0.10))
                         rows = await conn.fetch(
                             """
                             SELECT word, count(*) as cnt
                             FROM (
                                 SELECT regexp_replace(regexp_split_to_table(lower(content), '\\s+'), '[^\\w]', '', 'g') AS word
-                                FROM memories
+                                FROM (
+                                    SELECT content FROM memories
+                                    ORDER BY created_at DESC
+                                    LIMIT $2
+                                ) AS recent
                             ) AS words
                             WHERE length(word) >= 3
                             GROUP BY word
@@ -1904,6 +1951,7 @@ class MemoryStore:
                             LIMIT 50
                             """,
                             cutoff,
+                            STOP_WORD_SAMPLE,
                         )
                         self._db_stop_words = {r["word"] for r in rows}
                     else:

@@ -146,6 +146,26 @@ create table if not exists agent_configs (
   updated_at timestamptz default now()
 );
 
+-- Lookup indexes (#308). `content` gets a hash index: a btree entry is capped
+-- at about 2700 bytes, so a btree here would reject a long memory outright.
+-- The first schema had no wing or room; indexing them must not stop start-up.
+alter table memories add column if not exists wing text not null default 'personal';
+alter table memories add column if not exists room text;
+create index if not exists memories_content_hash_idx on memories using hash (content);
+create index if not exists memories_wing_room_idx on memories (wing, room);
+create index if not exists memories_created_at_idx on memories (created_at);
+create index if not exists archived_memories_wing_idx on archived_memories (wing);
+create index if not exists archived_memories_decay_idx
+  on archived_memories (importance_score, last_recalled_at);
+-- Tables made by an old bootstrap may predate these columns (#308).
+alter table sessions add column if not exists trust_benevolence double precision default 0.5;
+alter table sessions add column if not exists trust_competence double precision default 0.5;
+alter table sessions add column if not exists trust_integrity double precision default 0.5;
+alter table messages add column if not exists consolidated boolean default false;
+create index if not exists messages_session_id_idx on messages (session_id);
+create index if not exists messages_consolidated_timestamp_idx
+  on messages (consolidated, timestamp);
+
 -- Create a function to search for memories
 -- usage: select * from match_memories(embedding, match_threshold, match_count)
 create or replace function match_memories (

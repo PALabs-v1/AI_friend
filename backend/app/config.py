@@ -160,6 +160,10 @@ class AppSettings(BaseSettings):
 
     # Memory & Personality
     DATABASE_URL: str | None = None
+    # Per process (#308). asyncpg's default holds ten connections in each agent,
+    # which between them is most of Postgres's max_connections.
+    POSTGRES_POOL_MIN_SIZE: int = Field(default=1, ge=0)
+    POSTGRES_POOL_MAX_SIZE: int = Field(default=10, ge=1)
     # Refuse to hide a Postgres outage behind process-local SQLite state.
     # Default remains lenient for development and existing no-Postgres tests.
     ORGANISM_MODE_STRICT_STORAGE: bool = False
