@@ -431,11 +431,13 @@ async def _score_replay(
 # --- CLI -------------------------------------------------------------------
 
 
-def _generate_panel(split: str, horizon: str, count: int, out: Path) -> list[Run]:
+def _generate_panel(
+    split: str, horizon: str, count: int, out: Path, offset: int = 0
+) -> list[Run]:
     from .lifesim.generate import generate
 
     runs = []
-    for index, seed in enumerate(list(SPLITS[split])[:count]):
+    for index, seed in enumerate(list(SPLITS[split])[offset : offset + count]):
         archetype = PANEL[index % len(PANEL)]
         directory = out / f"{seed}-{archetype}"
         generate(seed, archetype, horizon, directory)

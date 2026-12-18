@@ -6,9 +6,9 @@ enough to clear the approved floors. This module answers it and nothing else.
 
 It makes no model call. An extractor is anything with `name` and
 `async extract(turn_text) -> str` (the `BeliefExtractor` protocol); the
-extractor under test is injected, and the tests inject fakes. The CLI has no
-command that reaches a real model: that needs a new go-ahead (D-075) and the
-20-turn timing run first.
+extractor under test is injected, and the tests inject fakes. The only CLI
+commands that reach a real model are `timing` (20 calls, nothing scored) and
+`score` (a seeded subsample); both are refused without `--approved-by` (D-075).
 
 Frozen matching rules (written before any model run; changing one after the
 first real run voids that run):
@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import random
 import re
@@ -157,6 +158,29 @@ def sample_run(run: Run, seed: int | str = 0) -> Sample:
         noise_ids=sorted(noise, key=order.__getitem__),
         noise_weight=weight,
     )
+
+
+def subsample(sample: Sample, fraction: float, seed: int = 0) -> Sample:
+    """Keep the same fraction of claim turns and of noise turns, seeded.
+
+    The noise weight is restated so a kept noise turn still stands for the
+    right number of turns relative to a kept claim turn.
+    """
+    if not 0 < fraction <= 1:
+        raise ValueError(f"fraction must be in (0, 1], got {fraction}")
+    rng = random.Random(f"sub:{seed}:{sample.run.seed}")
+
+    def pick(ids: list[str]) -> list[str]:
+        want = max(1, round(len(ids) * fraction)) if ids else 0
+        chosen = set(rng.sample(ids, want))
+        return [i for i in ids if i in chosen]
+
+    claim, noise = pick(sample.claim_ids), pick(sample.noise_ids)
+    weight = 0.0
+    if noise and claim:
+        pool = sample.noise_weight * len(sample.noise_ids)
+        weight = (pool / len(noise)) / (len(sample.claim_ids) / len(claim))
+    return Sample(sample.run, claim, noise, weight)
 
 
 def project_calls(samples: list[Sample]) -> dict[str, Any]:
@@ -596,9 +620,18 @@ async def evaluate(
     max_calls: int | None = None,
     on_turn: Callable[[str, Prediction], None] | None = None,
     with_shuffled: bool = True,
+    samples: list[Sample] | None = None,
+    with_replay: bool = True,
 ) -> dict[str, Any]:
-    """Predict, score, replay and aggregate. `extractor_for` builds one extractor per run."""
-    samples = [sample_run(run, seed) for run in runs]
+    """Predict, score, replay and aggregate. `extractor_for` builds one extractor per run.
+
+    `with_replay=False` is for a subsample: replaying a stream with turns
+    missing would count every unasked update as wrong, so the store-level
+    results are reported as absent.
+    """
+    if samples is None:
+        samples = [sample_run(run, seed) for run in runs]
+    asked: list[dict[str, Any]] = []
     calls = [0]
     scores: list[RunScore] = []
     shuffled_scores: list[RunScore] = []
@@ -607,8 +640,18 @@ async def evaluate(
         predictions = await predict(
             sample, extractor, max_calls=max_calls, on_turn=on_turn, counter=calls
         )
+        asked.extend(
+            {
+                "run_seed": sample.run.seed,
+                "turn_id": turn_id,
+                "raw": prediction.raw,
+                "failure": prediction.failure,
+            }
+            for turn_id, prediction in predictions.items()
+        )
         score = score_run(sample, predictions)
-        await score_replay(sample, predictions, score)
+        if with_replay:
+            await score_replay(sample, predictions, score)
         scores.append(score)
         if with_shuffled:
             shuffled_scores.append(
@@ -622,13 +665,18 @@ async def evaluate(
     shuffled = (
         aggregate(shuffled_scores, seed)["recall"]["value"] if with_shuffled else None
     )
+    floors = check_floors(summary, shuffled)
+    if not with_replay:
+        summary["history_violations"] = None
+        floors["history_preserved"] = floors["update_value_lower"] = None
     return {
+        "predictions": asked,
         "schema_version": SCHEMA_VERSION,
         "calls_made": calls[0],
         "sample": project_calls(samples),
         "summary": summary,
         "shuffled_recall": shuffled,
-        "floors": check_floors(summary, shuffled),
+        "floors": floors,
         "scores": scores,
         "samples": samples,
     }
@@ -728,6 +776,47 @@ async def run_timing(
     }
 
 
+# --- sampled scoring run ---------------------------------------------------
+
+SCORE_MAX_TURNS = 600
+
+
+def prompt_fingerprint() -> str:
+    """Identifies the extraction prompt a run used."""
+    from app.cognitive.belief_extractor import build_extract_prompt
+
+    return hashlib.sha256(build_extract_prompt("").encode()).hexdigest()[:16]
+
+
+async def score_sampled(
+    runs: list[Run],
+    extractor_for: Callable[[Run], Extractor],
+    *,
+    turns: int,
+    seed: int = 0,
+    on_turn: Callable[[str, Prediction], None] | None = None,
+) -> dict[str, Any]:
+    """Score about `turns` seeded turns. Recall and label match only: nothing on
+    stored values, and unmatched records are listed, not judged."""
+    full = [sample_run(run, seed) for run in runs]
+    size = sum(len(s.claim_ids) + len(s.noise_ids) for s in full)
+    fraction = min(1.0, turns / size) if size else 1.0
+    result = await evaluate(
+        runs,
+        extractor_for,
+        seed=seed,
+        samples=[subsample(s, fraction, seed) for s in full],
+        with_replay=False,
+        on_turn=on_turn,
+        max_calls=SCORE_MAX_TURNS,
+    )
+    record = record_of(result)
+    record["predictions"] = result["predictions"]
+    record["unmatched"] = [row for s in result["scores"] for row in s.unmatched]
+    record["prompt_sha"] = prompt_fingerprint()
+    return record
+
+
 # --- CLI -------------------------------------------------------------------
 
 
@@ -745,27 +834,27 @@ def _controls(runs: list[Run], seed: int) -> dict[str, Any]:
     return out
 
 
-def _timing_cli(args: argparse.Namespace) -> int:
-    """The only path that reaches a model. Refuses without a decision id, a URL and a model."""
+def _model_cli(args: argparse.Namespace) -> int:
+    """The only paths that reach a model. Refused without a decision id, URL and model."""
     import datetime
 
     if not (args.approved_by and args.ollama_url and args.model):
         print(
-            "refused: timing calls a real model. Pass --approved-by <decision id>, "
+            f"refused: {args.command} calls a real model. Pass --approved-by <id>, "
             "--ollama-url and --model.",
             file=sys.stderr,
         )
         return 2
-    if args.turns > TIMING_TURNS:
-        print(
-            f"refused: the timing run is at most {TIMING_TURNS} calls", file=sys.stderr
-        )
+    limit = TIMING_TURNS if args.command == "timing" else SCORE_MAX_TURNS
+    if args.turns > limit:
+        print(f"refused: {args.command} is at most {limit} turns", file=sys.stderr)
         return 2
     from app.cognitive.belief_extractor import LLMBeliefExtractor
     from app.llm.ollama_client import OllamaClient
 
     def log(line: str) -> None:
-        stamped = f"{datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds')} slice7-timing {line}"
+        now = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+        stamped = f"{now} slice7-{args.command} {line}"
         print(stamped, flush=True)
         if args.log:
             with open(args.log, "a", encoding="utf-8") as fh:
@@ -777,16 +866,34 @@ def _timing_cli(args: argparse.Namespace) -> int:
             extractor = LLMBeliefExtractor(
                 client, variant=args.variant, model=args.model
             )
-            return await run_timing(
-                runs, extractor, turns=args.turns, seed=args.seed, log=log
+            if args.command == "timing":
+                return await run_timing(
+                    runs, extractor, turns=args.turns, seed=args.seed, log=log
+                )
+            done = [0]
+
+            def progress(turn_id: str, prediction: Prediction) -> None:
+                done[0] += 1
+                if done[0] % 10 == 0:
+                    log(f"{done[0]} of about {args.turns} turns")
+
+            return await score_sampled(
+                runs,
+                lambda run: extractor,
+                turns=args.turns,
+                seed=args.seed,
+                on_turn=progress,
             )
         finally:
             await client.close()
 
     with tempfile.TemporaryDirectory() as scratch:
-        runs = gold._generate_panel(args.split, args.horizon, args.count, Path(scratch))
+        runs = gold._generate_panel(
+            args.split, args.horizon, args.count, Path(scratch), args.offset
+        )
         result = asyncio.run(go(runs))
     result.update(
+        seeds=[r.seed for r in runs],
         approved_by=args.approved_by,
         model=args.model,
         variant=args.variant,
@@ -796,13 +903,17 @@ def _timing_cli(args: argparse.Namespace) -> int:
     text = json.dumps(result, indent=1, default=str)
     if args.out:
         Path(args.out).write_text(text + "\n", encoding="utf-8")
-    print(text)
+    if args.command == "score":
+        kept = ("summary", "shuffled_recall", "sample", "calls_made", "prompt_sha")
+        print(json.dumps({k: result[k] for k in kept}, indent=1, default=str))
+    else:
+        print(text)
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["plan", "controls", "timing"])
+    parser.add_argument("command", choices=["plan", "controls", "timing", "score"])
     parser.add_argument(
         "--split", default="tune", choices=["dev", "tune", "validation"]
     )
@@ -815,10 +926,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", help="model tag for the timing run")
     parser.add_argument("--variant", choices=["A", "B"], default="A")
     parser.add_argument("--turns", type=int, default=TIMING_TURNS)
+    parser.add_argument("--offset", type=int, default=0, help="skip this many seeds")
     parser.add_argument("--log", help="progress log file for the timing run")
     args = parser.parse_args(argv)
-    if args.command == "timing":
-        return _timing_cli(args)
+    if args.command in ("timing", "score"):
+        return _model_cli(args)
 
     with tempfile.TemporaryDirectory() as scratch:
         runs = gold._generate_panel(args.split, args.horizon, args.count, Path(scratch))

@@ -476,3 +476,51 @@ def test_the_projection_leaves_out_the_model_load_on_the_first_call(panel):
 
     assert out["first_call_seconds"] >= 0.4
     assert out["seconds"]["mean"] < 0.1
+
+
+# --- subsample and the score command ---------------------------------------
+
+
+def test_a_subsample_keeps_both_strata_and_restates_the_noise_weight(panel):
+    full = ev.sample_run(panel[0])
+    half = ev.subsample(full, 0.5, seed=3)
+
+    assert set(half.claim_ids) <= set(full.claim_ids)
+    assert set(half.noise_ids) <= set(full.noise_ids)
+    assert len(half.claim_ids) == round(len(full.claim_ids) * 0.5)
+    assert half.claim_ids == ev.subsample(full, 0.5, seed=3).claim_ids
+
+    # weighted non-claim turns per claim turn is what it was before
+    def ratio(sample):
+        return sample.noise_weight * len(sample.noise_ids) / len(sample.claim_ids)
+
+    assert ratio(half) == pytest.approx(ratio(full))
+    with pytest.raises(ValueError):
+        ev.subsample(full, 0, seed=1)
+
+
+def test_sampled_scoring_scores_only_the_asked_turns(panel):
+    record = run_async(ev.score_sampled(panel, oracle_for, turns=60))
+
+    assert 55 <= record["calls_made"] <= 65
+    assert len(record["predictions"]) == record["calls_made"]
+    assert record["summary"]["recall"]["value"] == 1.0
+    assert record["summary"]["label_matched_share"] == 1.0
+    # store-level results mean nothing on a subsample
+    assert record["summary"]["history_violations"] is None
+    assert record["floors"]["history_preserved"] is None
+    assert record["floors"]["update_value_lower"] is None
+    assert len(record["prompt_sha"]) == 16
+    json.dumps(record)
+
+
+def test_the_score_command_is_refused_without_approval_or_over_the_cap(capsys):
+    assert ev.main(["score", "--turns", "10"]) == 2
+    base = ["score", "--approved-by", "D-1", "--ollama-url", "http://x", "--model", "m"]
+    assert ev.main([*base, "--turns", "601"]) == 2
+    assert "refused" in capsys.readouterr().err
+
+
+def test_the_offset_picks_seeds_outside_the_tournament_panel(tmp_path):
+    runs = gold._generate_panel("tune", "1w", 2, tmp_path, offset=100)
+    assert [r.seed for r in runs] == [2100, 2101]
