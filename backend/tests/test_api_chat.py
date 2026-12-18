@@ -22,8 +22,9 @@ from starlette.testclient import WebSocketDenialResponse
 from starlette.websockets import WebSocketDisconnect
 
 import app.api.chat as chat_module
+from app.api.chat import ChatBridge
 from app.api.chat import bridge as chat_bridge
-from app.contracts import ChatOutput
+from app.contracts import ChatInput, ChatInputMetadata, ChatOutput, Topics
 from main import app
 
 WS_PATH = "/api/chat/ws"
@@ -130,6 +131,7 @@ def test_sending_text_publishes_a_chat_input_with_a_turn_id(client):
     assert subject.value == "chat.input"
     assert data["text"] == "hello friend"
     assert data["turn_id"]  # a real turn id was minted, not left blank
+    assert data["metadata"]["source"] == "web_chat"
 
 
 def test_blank_messages_are_not_published(client):
@@ -209,3 +211,74 @@ def test_chat_listener_queue_is_bounded_and_keeps_newest_output():
         assert queue.get_nowait().turn_id == "1"
     finally:
         chat_bridge.detach(queue)
+
+
+def test_spoken_chat_input_is_forwarded_as_user_message(client):
+    import asyncio
+
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws:
+        asyncio.run(
+            chat_bridge._on_chat_input(
+                ChatInput(
+                    text="spoken prompt",
+                    turn_id="utt-7",
+                    metadata=ChatInputMetadata(source="whisper"),
+                ).model_dump()
+            )
+        )
+        received = ws.receive_json()
+
+    assert received["role"] == "user"
+    assert received["content"] == "spoken prompt"
+    assert received["turn_id"] == "utt-7"
+    assert received["done"] is True
+
+
+def test_chat_bridge_ignores_subconscious_web_chat_and_blank_inputs():
+    import asyncio
+
+    queue = chat_bridge.attach()
+    try:
+        for payload in (
+            ChatInput(
+                text="internal thought",
+                turn_id="sub-1",
+                metadata=ChatInputMetadata(source="subconscious"),
+            ).model_dump(),
+            ChatInput(
+                text="typed locally",
+                turn_id="web-1",
+                metadata=ChatInputMetadata(source="web_chat"),
+            ).model_dump(),
+            ChatInput(
+                text="   ",
+                turn_id="blank-1",
+                metadata=ChatInputMetadata(source="whisper"),
+            ).model_dump(),
+        ):
+            asyncio.run(chat_bridge._on_chat_input(payload))
+        assert queue.empty()
+    finally:
+        chat_bridge.detach(queue)
+
+
+def test_chat_bridge_start_subscribes_to_chat_output_and_chat_input(monkeypatch):
+    import asyncio
+
+    bridge = ChatBridge()
+    subscribed = []
+
+    async def fake_connect():
+        bridge.nc = object()
+
+    async def fake_subscribe(subject, callback, **kwargs):
+        subscribed.append((subject, kwargs.get("deliver_policy")))
+
+    monkeypatch.setattr(bridge, "connect", fake_connect)
+    monkeypatch.setattr(bridge, "subscribe", fake_subscribe)
+
+    asyncio.run(bridge.start())
+    assert subscribed == [
+        (Topics.CHAT_OUTPUT, "new"),
+        (Topics.CHAT_INPUT, "new"),
+    ]

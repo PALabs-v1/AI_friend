@@ -26,6 +26,8 @@ export default function OnboardingPage() {
             const result = await apiPostJson('/api/persona/compile', { description: text });
             setDescription(text);
             setCompiled(result);
+            setForceOverwrite(false);
+            setVoiceSaved(false);
             setStep('preview');
         } catch (err) {
             setError(err.message || 'Could not compile a persona from that.');
@@ -104,7 +106,11 @@ export default function OnboardingPage() {
                     busy={busy}
                     error={error}
                     onRegenerate={() => compile(description)}
-                    onEditDescription={() => setStep('describe')}
+                    onEditDescription={() => {
+                        setError(null);
+                        setForceOverwrite(false);
+                        setStep('describe');
+                    }}
                     onContinue={() => {
                         setError(null);
                         setStep('voice');
@@ -122,7 +128,7 @@ export default function OnboardingPage() {
             )}
 
             {step === 'done' && compiled && (
-                <DoneStep name={compiled.profile.name} voiceSaved={voiceSaved} />
+                <DoneStep name={compiled.profile.name} voiceSaved={voiceSaved} error={error} />
             )}
         </main>
     );

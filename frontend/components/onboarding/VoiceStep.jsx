@@ -42,8 +42,8 @@ export default function VoiceStep({ busy, error, onSkip, onContinue }) {
         }
     };
 
-    const handleStop = () => {
-        const result = stop();
+    const handleStop = async () => {
+        const result = await stop();
         if (!result) return;
         const url = URL.createObjectURL(result.blob);
         setClip({ blob: result.blob, durationS: result.durationS, url });

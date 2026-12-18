@@ -24,12 +24,15 @@ covers this socket too rather than needing a second one invented here.
 
 import asyncio
 import logging
+import time
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
 
 from ..agents.base import BaseAgent
-from ..contracts import ChatInput, ChatOutput, Topics
+from ..contracts import ChatInput, ChatInputMetadata, ChatOutput, Topics
 from ..rate_limit import FixedWindowRateLimiter
 from ..session_tickets import websocket_tickets
 
@@ -41,6 +44,17 @@ CHAT_LISTENER_QUEUE_SIZE = 128
 # types; keyed by client address, so reconnecting does not reset them.
 MAX_CHAT_CHARS = 8_000
 chat_limiter = FixedWindowRateLimiter(max_requests=20, window_seconds=10.0)
+
+
+class ChatUserMessage(BaseModel):
+    """Spoken/external user prompt forwarded to connected web chat clients."""
+
+    role: Literal["user"] = "user"
+    content: str
+    turn_id: str | None = None
+    source: str | None = None
+    done: bool = True
+    timestamp: float = Field(default_factory=time.time)
 
 
 class ChatBridge(BaseAgent):
@@ -58,6 +72,9 @@ class ChatBridge(BaseAgent):
             await self.connect()
             await self.subscribe(
                 Topics.CHAT_OUTPUT, self._on_chat_output, deliver_policy="new"
+            )
+            await self.subscribe(
+                Topics.CHAT_INPUT, self._on_chat_input, deliver_policy="new"
             )
         except Exception:
             # The signaling process retries this until the mesh is reachable
@@ -87,8 +104,7 @@ class ChatBridge(BaseAgent):
         """
         return self._started and bool(getattr(self.nc, "is_connected", False))
 
-    async def _on_chat_output(self, data: dict) -> None:
-        output = ChatOutput.model_validate(data)
+    def _enqueue(self, item: ChatOutput | ChatUserMessage) -> None:
         for queue in list(self._listeners):
             if queue.full():
                 # A browser tab that stops reading must not grow this
@@ -98,7 +114,23 @@ class ChatBridge(BaseAgent):
                     queue.get_nowait()
                 except asyncio.QueueEmpty:
                     pass
-            queue.put_nowait(output)
+            queue.put_nowait(item)
+
+    async def _on_chat_output(self, data: dict) -> None:
+        self._enqueue(ChatOutput.model_validate(data))
+
+    async def _on_chat_input(self, data: dict) -> None:
+        msg = ChatInput.model_validate(data)
+        source = msg.metadata.source if msg.metadata else None
+        if source in ("subconscious", "web_chat") or not msg.text.strip():
+            return
+        self._enqueue(
+            ChatUserMessage(
+                content=msg.text,
+                turn_id=msg.turn_id or msg.utterance_id,
+                source=source,
+            )
+        )
 
     def attach(self) -> asyncio.Queue:
         queue: asyncio.Queue = asyncio.Queue(maxsize=CHAT_LISTENER_QUEUE_SIZE)
@@ -111,7 +143,12 @@ class ChatBridge(BaseAgent):
     async def send(self, text: str) -> str:
         turn_id = str(uuid.uuid4())
         await self.publish(
-            Topics.CHAT_INPUT, ChatInput(text=text, turn_id=turn_id).model_dump()
+            Topics.CHAT_INPUT,
+            ChatInput(
+                text=text,
+                turn_id=turn_id,
+                metadata=ChatInputMetadata(source="web_chat"),
+            ).model_dump(),
         )
         return turn_id
 

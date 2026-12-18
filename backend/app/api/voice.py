@@ -14,6 +14,7 @@ import asyncio
 import os
 from pathlib import Path
 
+import numpy as np
 import soundfile as sf
 from dotenv import set_key
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -54,6 +55,33 @@ class ValidateResponse(BaseModel):
     samplerate: int
 
 
+def _downsample_to_target(
+    audio: np.ndarray, source_rate: int, target_rate: int = SAMPLE_RATE
+) -> np.ndarray:
+    """Bandlimit and resample mono float32 audio down to `target_rate`."""
+    if audio.size == 0 or source_rate == target_rate:
+        return audio.astype(np.float32, copy=False)
+
+    if len(audio) >= 5:
+        cutoff = 0.45 * target_rate / source_rate
+        taps = min(65, len(audio) if len(audio) % 2 == 1 else len(audio) - 1)
+        n = np.arange(taps, dtype=np.float64) - (taps - 1) / 2.0
+        kernel = np.sinc(2.0 * cutoff * n) * np.hanning(taps)
+        kernel /= np.sum(kernel)
+        filtered = np.convolve(audio.astype(np.float64), kernel, mode="same")
+    else:
+        filtered = audio.astype(np.float64)
+
+    target_len = max(1, round(len(audio) * target_rate / source_rate))
+    x_old = np.arange(len(audio), dtype=np.float64)
+    x_new = np.clip(
+        np.arange(target_len, dtype=np.float64) * (source_rate / target_rate),
+        0.0,
+        len(audio) - 1,
+    )
+    return np.interp(x_new, x_old, filtered).astype(np.float32)
+
+
 async def _read_wav(upload: UploadFile) -> tuple:
     temp_path = await spool_upload(
         upload,
@@ -71,13 +99,25 @@ async def _read_wav(upload: UploadFile) -> tuple:
                 status_code=400,
                 detail=f"Could not read the uploaded clip as WAV audio: {exc}",
             ) from exc
-        if samplerate != SAMPLE_RATE:
+        if samplerate < SAMPLE_RATE:
             raise HTTPException(
                 status_code=422,
-                detail=f"Reference clips must use a {SAMPLE_RATE} Hz sample rate",
+                detail=f"Reference clips must use at least a {SAMPLE_RATE} Hz sample rate",
             )
+        normalized = False
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
+            normalized = True
+        if samplerate > SAMPLE_RATE:
+            audio = await asyncio.to_thread(
+                _downsample_to_target, audio, samplerate, SAMPLE_RATE
+            )
+            samplerate = SAMPLE_RATE
+            normalized = True
+        if normalized:
+            await asyncio.to_thread(
+                sf.write, str(temp_path), audio, samplerate, format="WAV"
+            )
     except BaseException:
         temp_path.unlink(missing_ok=True)
         raise

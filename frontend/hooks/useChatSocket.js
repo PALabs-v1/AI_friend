@@ -11,13 +11,49 @@ import { backendWsUrl } from '@/lib/api';
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 
-function mergeChatOutput(prev, output) {
-    const turnId = output.turn_id || `untracked-${Date.now()}`;
+let nextTurnSeq = 0;
+function uniqueTurnId(prefix) {
+    nextTurnSeq += 1;
+    return `${prefix}-${Date.now()}-${nextTurnSeq}`;
+}
+
+export function computeReconnectDelay(attempt, randomFn = Math.random) {
+    const baseDelay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * 2 ** attempt);
+    const jitterFactor = 0.5 + randomFn() * 0.5;
+    return Math.round(baseDelay * jitterFactor);
+}
+
+export function appendChunk(priorContent, chunk) {
+    if (!chunk) return priorContent;
+    if (!priorContent) return chunk;
+    const noSpaceAfter = /[\s(\[{"'‘“]$/.test(priorContent);
+    const noSpaceBefore = /^(?:\s|[,.;:!?)\]}\u2026%’”]|'(?:s|t|ll|ve|re|d|m)\b)/i.test(chunk);
+    return `${priorContent}${noSpaceAfter || noSpaceBefore ? '' : ' '}${chunk}`;
+}
+
+export function mergeChatOutput(prev, output) {
+    if (output?.role === 'user') {
+        if (!output.content) return prev;
+        const turnId = output.turn_id || uniqueTurnId('spoken');
+        if (prev.some((m) => m.role === 'user' && m.turnId === turnId)) {
+            return prev;
+        }
+        return [
+            ...prev,
+            {
+                turnId,
+                role: 'user',
+                content: output.content,
+                done: true,
+                timestamp: output.timestamp,
+            },
+        ];
+    }
+
+    const turnId = output.turn_id || uniqueTurnId('untracked');
     const idx = prev.findIndex((m) => m.role === 'friend' && m.turnId === turnId);
     const priorContent = idx >= 0 ? prev[idx].content : '';
-    const accumulated = output.content
-        ? `${priorContent}${priorContent && !priorContent.endsWith(' ') ? ' ' : ''}${output.content}`
-        : priorContent;
+    const accumulated = appendChunk(priorContent, output.content);
     const entry = {
         turnId,
         role: 'friend',
@@ -55,10 +91,7 @@ export function useChatSocket() {
 
         function scheduleReconnect() {
             if (cancelled) return;
-            const delay = Math.min(
-                RECONNECT_MAX_MS,
-                RECONNECT_BASE_MS * 2 ** reconnectAttempt.current
-            );
+            const delay = computeReconnectDelay(reconnectAttempt.current);
             reconnectAttempt.current += 1;
             reconnectTimer.current = setTimeout(connect, delay);
         }
@@ -126,7 +159,7 @@ export function useChatSocket() {
         }
         setMessages((prev) => [
             ...prev,
-            { turnId: `local-${Date.now()}`, role: 'user', content: trimmed, done: true },
+            { turnId: uniqueTurnId('local'), role: 'user', content: trimmed, done: true },
         ]);
         ws.send(trimmed);
         return true;

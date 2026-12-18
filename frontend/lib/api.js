@@ -29,9 +29,47 @@ export async function backendWsUrl(path) {
     return url.toString();
 }
 
+export function formatErrorDetail(detail) {
+    if (typeof detail === 'string') return detail;
+    if (Array.isArray(detail)) {
+        const parts = detail
+            .map((item) => {
+                if (typeof item === 'string') return item;
+                if (item && typeof item === 'object') {
+                    const loc = Array.isArray(item.loc)
+                        ? item.loc.filter((seg) => seg !== 'body').join('.')
+                        : '';
+                    const msg = item.msg || item.message;
+                    if (msg) return loc ? `${loc}: ${msg}` : msg;
+                }
+                return null;
+            })
+            .filter(Boolean);
+        if (parts.length > 0) return parts.join('; ');
+    }
+    if (detail && typeof detail === 'object') {
+        const base = detail.message || detail.error || (typeof detail.detail === 'string' ? detail.detail : '');
+        const extra = [];
+        if (Array.isArray(detail.problems) && detail.problems.length > 0) {
+            extra.push(detail.problems.join(', '));
+        }
+        if (Array.isArray(detail.fields) && detail.fields.length > 0) {
+            extra.push(detail.fields.join(', '));
+        }
+        if (base && extra.length > 0) return `${base} (${extra.join('; ')})`;
+        if (base) return base;
+        if (extra.length > 0) return extra.join('; ');
+    }
+    try {
+        return JSON.stringify(detail);
+    } catch {
+        return 'Request failed';
+    }
+}
+
 class ApiError extends Error {
     constructor(status, detail) {
-        super(typeof detail === 'string' ? detail : JSON.stringify(detail));
+        super(formatErrorDetail(detail));
         this.status = status;
         this.detail = detail;
     }

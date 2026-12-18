@@ -7,12 +7,21 @@ const LIVEKIT_URL = process.env.NEXT_PUBLIC_LIVEKIT_URL || 'ws://localhost:7880'
 const BACKEND_WS_URL = BACKEND_URL.replace(/^http/, 'ws');
 const LIVEKIT_HTTP_URL = LIVEKIT_URL.replace(/^ws/, 'http');
 
+const DEFAULT_LOOPBACK_CONNECT = [
+  !process.env.NEXT_PUBLIC_BACKEND_URL ? 'http://127.0.0.1:8000 ws://127.0.0.1:8000' : '',
+  !process.env.NEXT_PUBLIC_LIVEKIT_URL ? 'ws://127.0.0.1:7880 http://127.0.0.1:7880' : '',
+]
+  .filter(Boolean)
+  .join(' ');
+
+const isDev = process.env.NODE_ENV !== 'production';
+
 const CSP = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  `connect-src 'self' ${BACKEND_URL} ${BACKEND_WS_URL} ${LIVEKIT_URL} ${LIVEKIT_HTTP_URL}`,
-  "img-src 'self' data: blob: https://grainy-gradients.vercel.app",
+  `connect-src 'self' ${BACKEND_URL} ${BACKEND_WS_URL} ${LIVEKIT_URL} ${LIVEKIT_HTTP_URL}${DEFAULT_LOOPBACK_CONNECT ? ` ${DEFAULT_LOOPBACK_CONNECT}` : ''}`,
+  "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "font-src 'self' data:",
   "frame-ancestors 'none'",
@@ -39,6 +48,9 @@ const nextConfig = {
             key: 'Strict-Transport-Security',
             value: 'max-age=31536000; includeSubDomains',
           },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
         ],
       },
     ];
