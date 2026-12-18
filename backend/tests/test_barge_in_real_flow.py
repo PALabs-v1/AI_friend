@@ -217,6 +217,21 @@ async def _settle(agent, seconds=0.05):
     await asyncio.sleep(0.01)
 
 
+async def _streamed(agent, turn_id, text):
+    """Wait until `turn_id` has streamed `text`, so a mid-generation cut is
+    placed by what happened. A fixed sleep cut before the first word on a slow
+    runner, which is correctly CANCELLED and fails a test about TRUNCATED."""
+
+    async def arrived():
+        while not (
+            agent._reply_turn_id == turn_id
+            and text in (agent.last_assistant_response or "")
+        ):
+            await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(arrived(), timeout=5)
+
+
 def _outcomes(agent):
     return [
         (r.turn_id, r.status, r.actual_delivered_text) for r in agent._outcome_history
@@ -263,7 +278,7 @@ async def test_stop_mid_generation_never_writes_after_the_users_stop():
         {"tell me": {"pieces": PIECES_A, "delay": 0.1}, "stop": {"stop": True}},
     )
     await _say(agent, "tell me", "A")
-    await asyncio.sleep(0.15)  # two pieces streamed
+    await _streamed(agent, "A", "".join(PIECES_A[:2]))
     await _progress(agent, "A", 14)
     turn_b = await _say(agent, "stop", "B")
     await turn_b
@@ -372,7 +387,7 @@ async def test_stop_for_the_active_turn_still_cancels_generation_and_cuts():
     history = History()
     agent = _agent(history, {"tell me": {"pieces": PIECES_A, "delay": 0.1}})
     turn_a = await _say(agent, "tell me", "A")
-    await asyncio.sleep(0.15)
+    await _streamed(agent, "A", "".join(PIECES_A[:2]))
     await _progress(agent, "A", 14)
     await _startle(agent, "A")
     await asyncio.gather(turn_a, return_exceptions=True)
@@ -439,7 +454,7 @@ async def test_cut_never_touches_an_older_reply_with_the_same_text():
     await turn
     await _settle(agent)
     turn_a = await _say(agent, "again", "A")
-    await asyncio.sleep(0.05)  # "Sure thing." streamed, A not stored yet
+    await _streamed(agent, "A", "Sure thing.")  # A not stored yet
     await _progress(agent, "A", 5)
     await _startle(agent, "A")
     await asyncio.gather(turn_a, return_exceptions=True)
@@ -662,7 +677,8 @@ async def test_replacing_a_proactive_turn_while_the_finished_reply_still_plays()
 
 
 @pytest.mark.asyncio
-async def test_a_reply_cut_mid_generation_is_not_cancelled_again_later():
+@pytest.mark.parametrize("think", [0.0, 0.3], ids=["prompt", "slow-start"])
+async def test_a_reply_cut_mid_generation_is_not_cancelled_again_later(think):
     """R5: a startle cancels and cuts A mid-generation; a proactive turn then
     runs and is replaced by the next user turn. A's generation ended at the
     cut, so the replacement must not record A CANCELLED on top."""
@@ -670,13 +686,13 @@ async def test_a_reply_cut_mid_generation_is_not_cancelled_again_later():
     agent = _agent(
         history,
         {
-            "tell me": {"pieces": PIECES_A, "delay": 0.1},
+            "tell me": {"pieces": PIECES_A, "delay": 0.1, "think": think},
             "think": {"pieces": ["one", " two", " three"], "delay": 0.1},
             "hi": {"pieces": ["hey"]},
         },
     )
     turn_a = await _say(agent, "tell me", "A")
-    await asyncio.sleep(0.15)
+    await _streamed(agent, "A", "".join(PIECES_A[:2]))
     await _progress(agent, "A", 14)
     await _startle(agent, "A")
     await asyncio.gather(turn_a, return_exceptions=True)
