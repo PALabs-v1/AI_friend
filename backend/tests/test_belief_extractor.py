@@ -212,6 +212,22 @@ def test_any_other_client_error_maps_to_llm_error():
     assert "ConnectionError" in caught.value.detail
 
 
+def test_the_client_failure_string_is_an_llm_error_not_a_parse_failure():
+    """OllamaClient returns this instead of raising when the server is down."""
+    extractor = be.LLMBeliefExtractor(FakeLLM(extract="Error generating response."))
+    with pytest.raises(ExtractionError) as caught:
+        run(extractor.extract(TURN))
+    assert caught.value.reason is FailureReason.LLM_ERROR
+
+
+def test_the_sentinel_still_matches_what_the_clients_return():
+    from pathlib import Path
+
+    llm = Path(be.__file__).resolve().parents[1] / "llm"
+    for name in ("ollama_client.py", "anthropic_client.py"):
+        assert f'return "{be.CLIENT_FAILURE_REPLY}"' in (llm / name).read_text()
+
+
 def test_an_unknown_variant_is_refused():
     with pytest.raises(ValueError):
         be.LLMBeliefExtractor(FakeLLM(), variant="C")  # type: ignore[arg-type]

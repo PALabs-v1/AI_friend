@@ -38,6 +38,9 @@ TURN_OPEN = "<<<TURN"
 TURN_CLOSE = "TURN>>>"
 EXTRACT_TOKEN_BUDGET = 512
 VERIFY_TOKEN_BUDGET = 128
+# What the Ollama and Anthropic clients return, instead of raising, when every
+# attempt failed. Unchecked it would be logged as `no_json`.
+CLIENT_FAILURE_REPLY = "Error generating response."
 
 Variant = Literal["A", "B"]
 
@@ -208,6 +211,8 @@ class LLMBeliefExtractor:
             raise ExtractionError(
                 FailureReason.LLM_ERROR, f"{type(error).__name__}: {error}"[:160]
             ) from error
+        if reply == CLIENT_FAILURE_REPLY:
+            raise ExtractionError(FailureReason.LLM_ERROR, "client gave up")
         return reply if isinstance(reply, str) else ""
 
     async def extract(self, turn_text: str) -> str:

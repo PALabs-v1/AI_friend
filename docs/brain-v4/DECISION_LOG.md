@@ -936,3 +936,10 @@ Retrieved snippets carry no link to beliefs, so enforcing supersession at read c
 **Status:** RESOLVED (2026-12-15, Aniket: "Extractor and eval, no calls yet") · **Blocking:** the 20-turn timing run and everything after it
 
 Built `LLMBeliefExtractor` (variants A and B), the lifesim gold counter, an oracle replay through the real writer, and the eval harness with controls, tested with fake models only. The plan's panel counts reproduce only when person status, person relation and belief stance are added, so floors use the writer's own 415 assertions and 107 pairs. Details, control results and the call projection (10,851 worst case, under 14,400) are in [results/slice-07/README.md](results/slice-07/README.md). The harness has no command that reaches a real model. The next step is the 20-turn timing run, which needs Aniket's go-ahead (D-075); the GPU computer came back online 2026-12-15 but nothing was started on it.
+
+---
+
+## D-114: Slice 7 model runs move to a Colab L4; timing on `qwen2.5:14b` and `qwen2.5:3b`
+**Status:** RESOLVED (2026-12-18, Aniket, question dialog: "L4, 24 GB", "qwen2.5:14b, qwen2.5:3b", "Stop both, then L4") · **Blocking:** the tune tournament, until the timing is read
+
+The home GPU computer was busy or unreachable after the 2026-12-15 go-ahead, so the slice 7 runs use a Colab L4 session (compute units from Aniket's Pro plan). The data is the synthetic lifesim panel and the public repository only. First run: the 20-turn timing check, variant A, once per model, nothing scored against gold. `qwen2.5:3b` is what the deployment `.env` uses elsewhere; `qwen2.5:14b` asks whether a stronger model clears the floors. The session is stopped when the work ends. This does not approve the tournament or a floor run.
