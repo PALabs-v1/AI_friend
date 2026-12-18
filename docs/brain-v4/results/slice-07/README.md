@@ -94,7 +94,7 @@ Raw replies are in the research data archive, folder `brain-v4-slice7-timing-col
 
 - **The rule did not help.** Recall and the over-extraction rate are unchanged within noise, so v1 stays.
 - **The problem is turns that state nothing.** On turns that do state a fact, the model is mostly right (69 of 75). It also writes a record for one in three turns that state none: a meal eaten becomes a favorite, small talk becomes `likes`, an errand becomes a hobby. Each sampled no-claim turn stands for about 13, so these dominate precision.
-- **Precision would fail its 0.85 floor by a wide margin.** The label-matched share is only a lower bound (the audit adds true unlabelled records), but most unmatched records here are plainly not lasting facts.
+- **Precision is far under its 0.85 floor, by a hand reading and not the blind audit.** Even if every unmatched `likes`, `knows` and claim-turn record in v1 were true (the first two have no gold), design-weighted precision would be about 0.30. Reaching 0.85 needs about 42 of the 50 records on no-claim turns to be true, and most are meals, errands or small talk.
 - Raw replies, the v2 prompt file and the job script are in the research data archive, folder `brain-v4-slice7-prompt-sample-colab-l4-2026-12-18`.
 
 ## What is not built
