@@ -62,10 +62,12 @@ async def test_persist_and_load_round_trip_via_working_memory_store(tmp_path):
     )
     session_state.active_interruption = "stop"
 
-    await persist_session_state(store, session_state)
-    loaded = await load_session_state(store)
-
-    assert loaded == session_state
+    try:
+        await persist_session_state(store, session_state)
+        loaded = await load_session_state(store)
+        assert loaded == session_state
+    finally:
+        await store.close()
 
 
 @pytest.mark.asyncio
@@ -80,4 +82,7 @@ async def test_persist_and_load_are_no_ops_with_no_store():
 @pytest.mark.asyncio
 async def test_load_session_state_returns_none_when_nothing_was_persisted(tmp_path):
     store = _make_store(str(tmp_path / "working.db"))
-    assert await load_session_state(store) is None
+    try:
+        assert await load_session_state(store) is None
+    finally:
+        await store.close()

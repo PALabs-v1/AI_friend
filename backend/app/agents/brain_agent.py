@@ -1782,6 +1782,7 @@ class BrainAgent(BaseAgent):
             (self.graph_db, "GraphDB"),
             (self.memory_store, "MemoryStore"),
             (self.conversation_store, "ConversationHistoryStore"),
+            (getattr(self.cognitive_core, "session_store", None), "WorkingMemoryStore"),
         ):
             if resource is None:
                 continue

@@ -180,6 +180,11 @@ class BrainBenchService:
         if callable(close_cognitive):
             close_cognitive()
 
+        session_store = getattr(self.cognitive, "session_store", None)
+        close_session_store = getattr(session_store, "close", None)
+        if callable(close_session_store):
+            await close_session_store()
+
         close_store = getattr(self.memory_store, "close", None)
         if callable(close_store):
             await close_store()

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -143,6 +143,7 @@ def _record_redis(monkeypatch) -> list[dict]:
 
     monkeypatch.setattr(agent_state_module.redis, "Redis", factory)
     monkeypatch.setattr(working_memory_module.redis, "Redis", factory)
+    monkeypatch.setattr(working_memory_module.aioredis, "Redis", factory)
     return calls
 
 
@@ -166,6 +167,34 @@ def test_state_service_uses_the_configured_redis_endpoint(tmp_path, monkeypatch)
     assert factory.call_args.kwargs["host"] == "brain_cache"
     assert factory.call_args.kwargs["port"] == 6380
     assert state.redis_client is client
+
+
+@pytest.mark.asyncio
+async def test_working_memory_store_uses_the_configured_redis_endpoint(
+    tmp_path, monkeypatch
+):
+    probe = MagicMock()
+    probe_factory = MagicMock(return_value=probe)
+    async_client = MagicMock()
+    async_client.aclose = AsyncMock()
+    async_factory = MagicMock(return_value=async_client)
+
+    monkeypatch.setattr(Config, "REDIS_URL", "redis://brain_cache:6380")
+    monkeypatch.setattr(working_memory_module.redis, "Redis", probe_factory)
+    monkeypatch.setattr(working_memory_module.aioredis, "Redis", async_factory)
+
+    memory = WorkingMemoryStore(db_path=str(tmp_path / "w.db"))
+    try:
+        assert probe_factory.call_args.kwargs["host"] == "brain_cache"
+        assert probe_factory.call_args.kwargs["port"] == 6380
+        assert async_factory.call_args.kwargs["host"] == "brain_cache"
+        assert async_factory.call_args.kwargs["port"] == 6380
+        probe.ping.assert_called_once()
+        probe.close.assert_called_once()
+        assert memory.redis_client is async_client
+    finally:
+        await memory.close()
+    async_client.aclose.assert_awaited_once()
 
 
 def test_state_service_default_path_is_under_the_data_directory(tmp_path, monkeypatch):

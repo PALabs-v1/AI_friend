@@ -4,11 +4,12 @@ Mesh Latency Profile Simulation Script.
 Measures Tier 1 and Tier 2 database operations to verify sub-10ms latency SLOs.
 """
 
-import sys
-import os
-import time
-import json
 import asyncio
+import json
+import os
+import sys
+import time
+
 import numpy as np
 
 # Adjust paths to import backend modules
@@ -18,8 +19,8 @@ sys.path.append(
 )
 
 from app.state.identity_core_store import IdentityCoreStore
-from app.state.working_memory_store import WorkingMemoryStore
 from app.state.semantic_recall_store import SemanticRecallStore
+from app.state.working_memory_store import WorkingMemoryStore
 
 
 def generate_vector(dim=768):
@@ -65,44 +66,47 @@ async def run_latency_profile():
     # --- 2. WORKING MEMORY STORE BENCHMARK ---
     print("--- [Tier 1] Working Memory Store (Redis with SQLite Fallback) ---")
     working_store = WorkingMemoryStore(db_path="test_working_memory.db", max_turns=8)
-    if working_store.redis_client is None:
-        raise ConnectionError(
-            "❌ ERROR: Redis is offline. Production Working Memory latency cannot be measured without a live Redis server."
-        )
-    print("  Active Mode:             Redis (Distributed)")
+    try:
+        if working_store.redis_client is None:
+            raise ConnectionError(
+                "❌ ERROR: Redis is offline. Production Working Memory latency cannot be measured without a live Redis server."
+            )
+        print("  Active Mode:             Redis (Distributed)")
 
-    # Measure turn appending (Target <10ms)
-    append_runs = []
-    for i in range(50):
-        start = time.perf_counter()
-        await working_store.add_turn(
-            role="user" if i % 2 == 0 else "assistant",
-            content=f"This is turn {i} in the latency benchmark simulation.",
-            metadata={"index": i, "timestamp": time.time()},
-        )
-        append_runs.append((time.perf_counter() - start) * 1000.0)
+        # Measure turn appending (Target <10ms)
+        append_runs = []
+        for i in range(50):
+            start = time.perf_counter()
+            await working_store.add_turn(
+                role="user" if i % 2 == 0 else "assistant",
+                content=f"This is turn {i} in the latency benchmark simulation.",
+                metadata={"index": i, "timestamp": time.time()},
+            )
+            append_runs.append((time.perf_counter() - start) * 1000.0)
 
-    avg_append = np.mean(append_runs)
-    p95_append = np.percentile(append_runs, 95)
+        avg_append = np.mean(append_runs)
+        p95_append = np.percentile(append_runs, 95)
 
-    # Measure recent turns fetch
-    fetch_runs = []
-    for _ in range(50):
-        start = time.perf_counter()
-        _ = await working_store.get_recent_turns(limit=8)
-        fetch_runs.append((time.perf_counter() - start) * 1000.0)
+        # Measure recent turns fetch
+        fetch_runs = []
+        for _ in range(50):
+            start = time.perf_counter()
+            _ = await working_store.get_recent_turns(limit=8)
+            fetch_runs.append((time.perf_counter() - start) * 1000.0)
 
-    avg_fetch = np.mean(fetch_runs)
-    p95_fetch = np.percentile(fetch_runs, 95)
+        avg_fetch = np.mean(fetch_runs)
+        p95_fetch = np.percentile(fetch_runs, 95)
 
-    print(f"  Turn Append Latency (Avg):  {avg_append:.4f} ms")
-    print(f"  Turn Append Latency (p95):  {p95_append:.4f} ms")
-    print(f"  Recent Turns Fetch (Avg):   {avg_fetch:.4f} ms")
-    print(f"  Recent Turns Fetch (p95):   {p95_fetch:.4f} ms")
-    status_working_append = "✅ PASS" if avg_append < 10.0 else "⚠️ WARN"
-    status_working_fetch = "✅ PASS" if avg_fetch < 10.0 else "⚠️ WARN"
-    print(f"  SLO Compliance Append (< 10ms):  {status_working_append}")
-    print(f"  SLO Compliance Fetch (< 10ms):   {status_working_fetch}\n")
+        print(f"  Turn Append Latency (Avg):  {avg_append:.4f} ms")
+        print(f"  Turn Append Latency (p95):  {p95_append:.4f} ms")
+        print(f"  Recent Turns Fetch (Avg):   {avg_fetch:.4f} ms")
+        print(f"  Recent Turns Fetch (p95):   {p95_fetch:.4f} ms")
+        status_working_append = "✅ PASS" if avg_append < 10.0 else "⚠️ WARN"
+        status_working_fetch = "✅ PASS" if avg_fetch < 10.0 else "⚠️ WARN"
+        print(f"  SLO Compliance Append (< 10ms):  {status_working_append}")
+        print(f"  SLO Compliance Fetch (< 10ms):   {status_working_fetch}\n")
+    finally:
+        await working_store.close()
 
     # Cleanup temp SQLite fallback file if any
     if os.path.exists("test_working_memory.db"):
@@ -228,6 +232,7 @@ async def run_latency_profile():
     # --- 4.5. COGNITIVE PROSODY TRAJECTORY GENERATION PIPELINE ---
     print("--- [System 2] Cognitive Prosody Trajectory Generation (APRA v2) ---")
     import cognitive_rust
+
     from app.contracts import ProsodyFrame
 
     arousal = 0.5

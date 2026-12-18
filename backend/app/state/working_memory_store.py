@@ -4,9 +4,11 @@ import logging
 import os
 import sqlite3
 import threading
+from collections.abc import Awaitable
 from typing import Any, cast
 
 import redis
+import redis.asyncio as aioredis
 
 logger = logging.getLogger("working_memory_store")
 
@@ -14,8 +16,9 @@ logger = logging.getLogger("working_memory_store")
 class WorkingMemoryStore:
     """
     Tier-1 Working Memory Store.
-    Uses Redis (127.0.0.1:6379) for distributed state sync and under-10ms latency,
-    with an automatic local SQLite fallback (`working_memory.db`) if Redis is offline.
+    Uses Redis (127.0.0.1:6379) via `redis.asyncio` for distributed state sync
+    and under-10ms latency, with an automatic local SQLite fallback
+    (`working_memory.db`) executed off the event loop if Redis is offline.
     """
 
     def __init__(
@@ -37,7 +40,12 @@ class WorkingMemoryStore:
 
         self.max_turns = max_turns
         self.db_path = db_path
-        self.redis_client: redis.Redis | None = None
+        self.redis_client: aioredis.Redis | None = None
+        self._redis_endpoint: tuple[str, int] | None = None
+        self._initial_redis_client: aioredis.Redis | None = None
+        self._initial_loop: asyncio.AbstractEventLoop | None = None
+        self._loop_clients: dict[asyncio.AbstractEventLoop, aioredis.Redis] = {}
+        self._loop_clients_lock = threading.Lock()
         # L2: one connection reused for the lifetime of the store rather than
         # opening/closing a fresh handle on every fallback call; guarded by a
         # lock since each call arrives on a different asyncio.to_thread
@@ -45,18 +53,23 @@ class WorkingMemoryStore:
         self._sqlite_conn: sqlite3.Connection | None = None
         self._sqlite_lock = threading.Lock()
 
-        # 1. Attempt Redis Connection
+        # 1. Attempt Redis Connection via a short-lived synchronous ping so
+        # construction stays synchronous (and safe both inside and outside an
+        # active event loop) while deciding `redis_client is None` immediately.
         if endpoint is not None:
+            probe: redis.Redis | None = None
             try:
-                self.redis_client = redis.Redis(
+                probe = redis.Redis(
                     host=endpoint[0],
                     port=endpoint[1],
                     db=0,
                     socket_connect_timeout=1.0,
                     decode_responses=True,
                 )
-                # Ping to confirm live connection
-                self.redis_client.ping()
+                probe.ping()
+                self._redis_endpoint = endpoint
+                self._initial_redis_client = self._build_async_redis_client(endpoint)
+                self.redis_client = self._initial_redis_client
                 logger.info(
                     f"Connected to Redis Working Memory on {endpoint[0]}:{endpoint[1]}"
                 )
@@ -65,13 +78,55 @@ class WorkingMemoryStore:
                 logger.warning(
                     f"Redis Working Memory unavailable: {e}. Falling back to SQLite: {db_path}"
                 )
+            finally:
+                if probe is not None:
+                    try:
+                        probe.close()
+                    except Exception as close_err:
+                        logger.debug(
+                            "Redis Working Memory probe close warning: %s", close_err
+                        )
 
-        # 2. Setup SQLite fallback DB structure
-        if self.redis_client is None and db_path != ":memory:":
-            db_dir = os.path.dirname(os.path.abspath(db_path))
-            os.makedirs(db_dir, exist_ok=True)
-
+        # 2. Setup SQLite fallback DB structure when Redis is unavailable at init.
         self._initialize_sqlite()
+
+    @staticmethod
+    def _build_async_redis_client(endpoint: tuple[str, int]) -> aioredis.Redis:
+        return aioredis.Redis(
+            host=endpoint[0],
+            port=endpoint[1],
+            db=0,
+            socket_connect_timeout=1.0,
+            decode_responses=True,
+        )
+
+    def _get_redis_client(self) -> aioredis.Redis | None:
+        """Return an asyncio Redis client safe for the currently running loop."""
+        client = self.redis_client
+        if client is None:
+            return None
+        # Respect test-injected or manually replaced clients verbatim.
+        if client is not self._initial_redis_client or self._redis_endpoint is None:
+            return client
+
+        loop = asyncio.get_running_loop()
+        with self._loop_clients_lock:
+            existing = self._loop_clients.get(loop)
+            if existing is not None:
+                return existing
+
+            for closed_loop in [lp for lp in self._loop_clients if lp.is_closed()]:
+                self._loop_clients.pop(closed_loop, None)
+
+            if self._initial_loop is None:
+                self._initial_loop = loop
+                self._loop_clients[loop] = client
+                return client
+
+            # Never share a redis.asyncio pool/transport across distinct loops.
+            loop_client = self._build_async_redis_client(self._redis_endpoint)
+            self._loop_clients[loop] = loop_client
+            return loop_client
 
     def _get_sqlite_connection(self) -> sqlite3.Connection:
         """Lazily create and cache the fallback connection (L2).
@@ -82,67 +137,131 @@ class WorkingMemoryStore:
         makes sharing the connection across threads safe.
         """
         if self._sqlite_conn is None:
-            self._sqlite_conn = sqlite3.connect(self.db_path, check_same_thread=False)
-            self._sqlite_conn.row_factory = sqlite3.Row
+            if self.db_path != ":memory:":
+                db_dir = os.path.dirname(os.path.abspath(self.db_path))
+                os.makedirs(db_dir, exist_ok=True)
+            conn = sqlite3.connect(self.db_path, check_same_thread=False)
+            try:
+                conn.row_factory = sqlite3.Row
+                self._ensure_sqlite_schema(conn)
+            except Exception:
+                conn.close()
+                raise
+            self._sqlite_conn = conn
         return self._sqlite_conn
 
-    def _initialize_sqlite(self):
+    @staticmethod
+    def _ensure_sqlite_schema(conn: sqlite3.Connection) -> None:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS working_turns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                metadata TEXT DEFAULT '{}',
+                timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS working_state (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        """)
+        conn.commit()
+
+    def _initialize_sqlite(self) -> None:
         if self.redis_client is not None:
             return
 
-        with self._sqlite_lock, self._get_sqlite_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS working_turns (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    role TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    metadata TEXT DEFAULT '{}',
-                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                )
-            """)
-            cursor.execute("""
-                CREATE TABLE IF NOT EXISTS working_state (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                )
-            """)
-            conn.commit()
+        with self._sqlite_lock:
+            self._get_sqlite_connection()
+
+    def _close_sqlite(self) -> None:
+        with self._sqlite_lock:
+            if self._sqlite_conn is not None:
+                self._sqlite_conn.close()
+                self._sqlite_conn = None
+
+    def _pop_clients_for_current_loop(
+        self, loop: asyncio.AbstractEventLoop | None
+    ) -> list[aioredis.Redis]:
+        clients: list[aioredis.Redis] = []
+        with self._loop_clients_lock:
+            if loop is not None:
+                loop_client = self._loop_clients.pop(loop, None)
+                if loop_client is not None:
+                    clients.append(loop_client)
+            if (
+                self._initial_redis_client is not None
+                and self._initial_loop is None
+                and self._initial_redis_client not in clients
+            ):
+                clients.append(self._initial_redis_client)
+            if (
+                self.redis_client is not None
+                and self.redis_client is not self._initial_redis_client
+                and self.redis_client not in clients
+            ):
+                clients.append(self.redis_client)
+
+            for closed_loop in [lp for lp in self._loop_clients if lp.is_closed()]:
+                self._loop_clients.pop(closed_loop, None)
+
+            if not self._loop_clients:
+                self._initial_redis_client = None
+                self._initial_loop = None
+                self.redis_client = None
+        return clients
+
+    async def close(self) -> None:
+        """Close the current loop's asyncio Redis client and any SQLite fallback handle."""
+        try:
+            loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+
+        for client in self._pop_clients_for_current_loop(loop):
+            try:
+                aclose = getattr(client, "aclose", None)
+                if callable(aclose):
+                    await cast(Awaitable[Any], aclose())
+            except Exception as e:
+                logger.warning(f"Redis Working Memory close warning: {e}")
+
+        if self._sqlite_conn is not None:
+            await asyncio.to_thread(self._close_sqlite)
 
     # --- Real-Time Turns Playout (Last 5–8 turns) ---
     #
-    # Every public method here is a thin `asyncio.to_thread` wrapper around a
-    # `_sync_*` body. Both the Redis client and the sqlite3 fallback are
-    # blocking I/O; called directly from async code (as
-    # scripts/research/estimate_realtime_latency.py does) they stall the
-    # event loop for a network round trip or a disk write. Off-loading to a
-    # worker thread matches the fix already applied to
-    # `StateService.persist_state` (see the ledger's 2026-07-19 entry).
+    # Redis operations run natively on the event loop via `redis.asyncio`;
+    # only the blocking `sqlite3` fallback is off-loaded via `asyncio.to_thread`.
 
     async def add_turn(
         self, role: str, content: str, metadata: dict[str, Any] | None = None
     ) -> None:
-        await asyncio.to_thread(self._sync_add_turn, role, content, metadata)
-
-    def _sync_add_turn(
-        self, role: str, content: str, metadata: dict[str, Any] | None = None
-    ):
         """Append a dialogue turn, immediately trimming excess turns to prevent context bloat."""
         meta_json = json.dumps(metadata or {})
         turn_data = {"role": role, "content": content, "metadata": meta_json}
 
-        if self.redis_client:
+        client = self._get_redis_client()
+        if client is not None:
             try:
-                # Add to Redis List
-                self.redis_client.rpush("working:turns", json.dumps(turn_data))
-                # Trim list to max_turns
-                self.redis_client.ltrim("working:turns", -self.max_turns, -1)
+                # Add to Redis List and trim to max_turns
+                await cast(
+                    Awaitable[Any], client.rpush("working:turns", json.dumps(turn_data))
+                )
+                await cast(
+                    Awaitable[Any],
+                    client.ltrim("working:turns", -self.max_turns, -1),
+                )
                 return
             except Exception as e:
                 logger.error(f"Redis add_turn failed: {e}. Falling back to SQLite.")
-                # Fall through to SQLite
 
-        # SQLite Fallback execution
+        await asyncio.to_thread(self._sqlite_add_turn, role, content, meta_json)
+
+    def _sqlite_add_turn(self, role: str, content: str, meta_json: str) -> None:
         try:
             with self._sqlite_lock, self._get_sqlite_connection() as conn:
                 cursor = conn.cursor()
@@ -168,18 +287,15 @@ class WorkingMemoryStore:
             logger.error(f"SQLite add_turn failed: {e}")
 
     async def get_recent_turns(self, limit: int | None = None) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(self._sync_get_recent_turns, limit)
-
-    def _sync_get_recent_turns(self, limit: int | None = None) -> list[dict[str, Any]]:
         """Retrieve recent conversation turns in chronological order."""
         limit = limit or self.max_turns
-        if self.redis_client:
+        client = self._get_redis_client()
+        if client is not None:
             try:
-                # redis-py's sync Redis shares stubs with the async client, so
-                # every command is typed Awaitable[T] | T even here; this
-                # client is always constructed as sync (never redis.asyncio).
-                raw_turns = cast(
-                    list, self.redis_client.lrange("working:turns", -limit, -1)
+                # redis-py shares stubs across sync and async clients, so
+                # cast the command return type to Awaitable for mypy.
+                raw_turns = await cast(
+                    Awaitable[list[Any]], client.lrange("working:turns", -limit, -1)
                 )
                 turns = []
                 for rt in raw_turns:
@@ -197,7 +313,9 @@ class WorkingMemoryStore:
                     f"Redis get_recent_turns failed: {e}. Falling back to SQLite."
                 )
 
-        # SQLite Fallback
+        return await asyncio.to_thread(self._sqlite_get_recent_turns, limit)
+
+    def _sqlite_get_recent_turns(self, limit: int) -> list[dict[str, Any]]:
         try:
             with self._sqlite_lock, self._get_sqlite_connection() as conn:
                 cursor = conn.cursor()
@@ -221,17 +339,18 @@ class WorkingMemoryStore:
             return []
 
     async def clear_turns(self) -> None:
-        await asyncio.to_thread(self._sync_clear_turns)
-
-    def _sync_clear_turns(self):
         """Reset the active working memory turns (e.g. on new session starts)."""
-        if self.redis_client:
+        client = self._get_redis_client()
+        if client is not None:
             try:
-                self.redis_client.delete("working:turns")
+                await cast(Awaitable[Any], client.delete("working:turns"))
                 return
             except Exception as e:
                 logger.error(f"Redis clear_turns failed: {e}. Falling back to SQLite.")
 
+        await asyncio.to_thread(self._sqlite_clear_turns)
+
+    def _sqlite_clear_turns(self) -> None:
         try:
             with self._sqlite_lock, self._get_sqlite_connection() as conn:
                 cursor = conn.cursor()
@@ -243,20 +362,21 @@ class WorkingMemoryStore:
     # --- Short-Term Affect / Goals / Variables Synchronization ---
 
     async def set_state_var(self, key: str, value: Any) -> None:
-        await asyncio.to_thread(self._sync_set_state_var, key, value)
-
-    def _sync_set_state_var(self, key: str, value: Any):
         """Set a synced working memory variable (e.g. goals, short-term emotional states)."""
         val_str = json.dumps(value)
-        if self.redis_client:
+        client = self._get_redis_client()
+        if client is not None:
             try:
-                self.redis_client.hset("working:state", key, val_str)
+                await cast(Awaitable[Any], client.hset("working:state", key, val_str))
                 return
             except Exception as e:
                 logger.error(
                     f"Redis set_state_var failed: {e}. Falling back to SQLite."
                 )
 
+        await asyncio.to_thread(self._sqlite_set_state_var, key, val_str)
+
+    def _sqlite_set_state_var(self, key: str, val_str: str) -> None:
         try:
             with self._sqlite_lock, self._get_sqlite_connection() as conn:
                 cursor = conn.cursor()
@@ -269,15 +389,13 @@ class WorkingMemoryStore:
             logger.error(f"SQLite set_state_var failed: {e}")
 
     async def get_state_var(self, key: str, default: Any = None) -> Any:
-        return await asyncio.to_thread(self._sync_get_state_var, key, default)
-
-    def _sync_get_state_var(self, key: str, default: Any = None) -> Any:
         """Get a synced working memory variable."""
-        if self.redis_client:
+        client = self._get_redis_client()
+        if client is not None:
             try:
                 # See the lrange comment above re: redis-py's shared sync/async stubs.
-                val_str = cast(
-                    "str | None", self.redis_client.hget("working:state", key)
+                val_str = await cast(
+                    "Awaitable[str | None]", client.hget("working:state", key)
                 )
                 if val_str is not None:
                     return json.loads(val_str)
@@ -287,6 +405,9 @@ class WorkingMemoryStore:
                     f"Redis get_state_var failed: {e}. Falling back to SQLite."
                 )
 
+        return await asyncio.to_thread(self._sqlite_get_state_var, key, default)
+
+    def _sqlite_get_state_var(self, key: str, default: Any = None) -> Any:
         try:
             with self._sqlite_lock, self._get_sqlite_connection() as conn:
                 cursor = conn.cursor()

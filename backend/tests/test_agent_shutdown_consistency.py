@@ -65,6 +65,9 @@ async def test_brain_agent_stop_closes_every_owned_resource(
     )
     agent.ollama.close = AsyncMock()
     agent.cognitive_core.close = MagicMock()
+    agent.cognitive_core.session_store.close = AsyncMock(
+        wraps=agent.cognitive_core.session_store.close
+    )
     agent.nc = None
 
     await agent.stop()
@@ -73,6 +76,7 @@ async def test_brain_agent_stop_closes_every_owned_resource(
     mock_graph_db.close.assert_awaited_once()
     mock_memory_store.close.assert_awaited_once()
     agent.cognitive_core.close.assert_called_once()
+    agent.cognitive_core.session_store.close.assert_awaited_once()
 
     await store.close()
 
@@ -229,3 +233,22 @@ def test_cognitive_service_close_shuts_down_its_own_metrics(
     service.close()
 
     service._metrics.shutdown.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_brainbench_service_aclose_closes_session_store(tmp_path):
+    import sqlite3
+
+    from evals.brainbench.adapters import build_cognitive_service
+
+    service = build_cognitive_service("architecture_only", tmp_path / "bb-run")
+    session_store = service.cognitive.session_store
+    await session_store.set_state_var("k", "v")
+    conn = session_store._sqlite_conn
+    assert conn is not None
+
+    await service.aclose(timeout=5.0)
+
+    assert session_store._sqlite_conn is None
+    with pytest.raises(sqlite3.ProgrammingError):
+        conn.execute("SELECT 1")
