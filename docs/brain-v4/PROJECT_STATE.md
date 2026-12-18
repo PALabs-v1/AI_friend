@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket's go-ahead for the slice 7 20-turn timing run and the model runs after it (writer D-111 and extractor plus eval D-113 are built, flag off, no model call); target architecture locked in D-107. D-106 retired.
+blocked_on: Aniket's go-ahead for slice 7 prompt work and the scored runs (timing done on a Colab L4, D-114: qwen2.5:14b usable but over-extracts, 3b not usable); target architecture locked in D-107. D-106 retired.
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-15
@@ -137,3 +137,4 @@ Append one line per agent run. Newest at the bottom.
 | 2026-12-15 | claude | 07 | Built the deterministic half of the slice 7 belief writer behind `BELIEF_WRITER_ENABLED` (off), model-free (D-111): `belief_writer.py`, frozen predicate list, time resolver, derived confidence, conflict table, failure log, pipeline hook, `+belief-writer` arm, 91 gate tests. No extractor ships, so nothing is written even with the flag on. No model call, nothing measured. See `results/slice-07/README.md`. |
 | 2026-12-15 | claude | 08 | Built slice 8 step 1 behind `MEMORY_TEMPORAL_TRUTH_ENABLED` (off), model-free (D-112): `temporal_read.py` reads current facts at an explicit time, classifies past-tense questions, labels stale snippets; `ActionService` adds the block after the shared history; `+temporal` arm now runnable; 28 gate tests. Does nothing until the slice 7 extractor writes beliefs. No model call, nothing measured. See `results/slice-08/README.md`. |
 | 2026-12-15 | claude | 07 | Built the slice 7 extractor and eval, model-free (D-113): `belief_extractor.py` (variants A and B, prose-only prompt), `evals/belief_gold.py` (counter, oracle replay), `evals/belief_eval.py` (sampling, frozen matching, bootstrap, audit, controls). 62 new gate tests. Plan counts reproduce only with 3 unmapped claim kinds added. Oracle: recall 1.0, 81 of 81 update slots on validation. Worst-case calls 10,851 of 14,400. No model call; GPU computer is back, untouched. |
+| 2026-12-18 | claude | 07 | 20-turn timing on a Colab L4 (D-114), unscored: `qwen2.5:14b` 2.44 s per call and 20 of 20 replies well formed, but turns single events into preferences; `qwen2.5:3b` 0.86 s, 17 of 20 `not_object`. Fixed the projection and the out-of-vocabulary precision count. Session stopped. |

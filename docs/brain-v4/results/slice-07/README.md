@@ -1,6 +1,6 @@
 # Slice 7: belief writer, extractor and eval built (flag off, no model run)
 
-Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **No model call has been made and nothing is measured.** The extractor and the eval harness are now built too (below) and the backend builds the extractor when `BELIEF_WRITER_ENABLED` is on (default off, so no extra model call by default). Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
+Written for Aniket. Status: the deterministic half of the writer is built behind `BELIEF_WRITER_ENABLED` (default off). Gate tests pass. **The only model calls so far are the 20-turn timing runs; no floor is measured.** The extractor and the eval harness are now built too (below) and the backend builds the extractor when `BELIEF_WRITER_ENABLED` is on (default off, so no extra model call by default). Plan: [`prereg/slice-07.md`](../../prereg/slice-07.md) (floors approved, D-065). Scope chosen 2026-12-15: the approved plan, model-free, source turn in the `provenance` string (D-111).
 
 ## What exists
 
@@ -59,9 +59,29 @@ Call projection (tune 6m, 12 personas): 1,509 calls for A, at most 3,018 for B. 
 5. The shuffled control compares each turn with another sampled turn's records. The oracle scores 0.036 on it, so the scorer measures text, not ids.
 6. The harness CLI has `plan` and `controls` only. No command reaches a real model.
 
+## 20-turn timing on a Colab L4 (2026-12-18, D-114)
+
+Variant A, tune split, 20 seeded turns per model, at `ed0e4246`, Ollama on an L4 (23 GB). **Nothing was scored against gold.** The reading of the replies below is mine, not a metric.
+
+| | `qwen2.5:3b` | `qwen2.5:14b` |
+|---|---|---|
+| Replies in the requested shape | 3 of 20 | 20 of 20 |
+| Failure reason | 17 `not_object` (a bare list, not `{"beliefs": [...]}`) | none |
+| Seconds per call after the first | 0.86 | 2.44 |
+| First call, with model load | 108.1 | 7.1 |
+| Variant A on tune (1,509 calls) | 0.36 h, about 1.0 unit | 1.02 h, about 2.8 units |
+| Worst-case plan (10,851 calls) | about 7 units | about 20 units |
+
+- **`qwen2.5:3b` is not usable with this prompt.** Besides the shape, it invents facts: "Hello there." became `hobby = reading`.
+- **`qwen2.5:14b` turns single events into lasting preferences.** "I had pad thai for dinner" became `favorite_food`, "I need a cup of tea" became `usual_drink`, and a joke about quitting became a future job title. By my reading 8 of its 15 records are supported by the turn and 7 are wrong or junk. That would miss the 0.85 precision floor, so the prompt needs work on the tune split before the tournament.
+- The call budget is not a constraint: the ceiling is 14,400 and the whole plan fits in about 20 units for the larger model.
+- Fixed after the run: the time projection included the model load (first call) in the per-call cost, and precision counted predicates outside the frozen list (now reported as `out_of_vocabulary_records`, as prereg rule 4 counts in-vocabulary records only).
+
+Raw replies are in the research data archive, folder `brain-v4-slice7-timing-colab-l4-2026-12-18`. The session was stopped afterwards (0.78 units used in the day, including two idle sessions stopped first).
+
 ## What is not built
 
-- A real extractor run. Aniket approved model calls on the GPU computer on 2026-12-15 ("use home gpu"); the GPU was busy with another project's training, so the 20-turn timing run (`python -m evals.belief_eval timing --approved-by ... --ollama-url ... --model ...`, at most 20 calls) waits for it. Then the tune tournament (stop if the projection exceeds 14,400 calls, D-065). The model client wiring for the run (progress log, budget guard exist in `predict`) is written at that point.
+- The scored runs: prompt work on the tune split, then the A/B tournament and the floors. The timing run is done (above). The harness still has no command for a scored model run.
 - The precision audit rating (100 records for Aniket, 30 for a second rater). The harness writes the rater file and combines labels; no one has rated.
 - Slice 8 beyond step 1 (D-112 built the read-side block): joining assertion ids to snippets before ranking, cache invalidation.
 - Anything in #231 beyond the approved plan: bitemporal `valid_at` and `known_at`, `person_id` audience slots. Those wait for #233, #235 and #252.

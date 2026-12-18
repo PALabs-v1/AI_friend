@@ -433,3 +433,46 @@ def test_the_timing_command_refuses_without_an_approval_and_over_twenty_calls(ca
         == 2
     )
     assert "refused" in capsys.readouterr().err
+
+
+def test_predicates_outside_the_frozen_list_are_counted_apart_from_precision(panel):
+    def inventive(run):
+        class Extra(gold.OracleExtractor):
+            async def extract(self, turn_text):
+                data = json.loads(await super().extract(turn_text))
+                for predicate in ("future", "other", "Lives In"):
+                    data["beliefs"].append(
+                        {
+                            "subject": "user",
+                            "predicate": predicate,
+                            "object": "nowhere",
+                            "evidence_span": turn_text,
+                            "valid_time_kind": "stated_now",
+                        }
+                    )
+                return json.dumps(data)
+
+        return Extra(run)
+
+    result = run_async(ev.evaluate(panel[:1], inventive, with_shuffled=False))
+    turns = result["sample"]["claim_turns"] + result["sample"]["noise_turns"]
+    rows = ev.audit_sample(result["scores"], size=10**6)
+
+    assert result["summary"]["out_of_vocabulary_records"] == 2 * turns
+    assert {r["predicate"] for r in rows} == {"Lives In"}  # spelled oddly, still in
+
+
+def test_the_projection_leaves_out_the_model_load_on_the_first_call(panel):
+    class Loads:
+        name = "loads"
+        first = True
+
+        async def extract(self, turn_text):
+            delay, self.first = (0.4 if self.first else 0.001), False
+            await asyncio.sleep(delay)
+            return json.dumps({"beliefs": []})
+
+    out = run_async(ev.run_timing(panel, Loads(), turns=5))
+
+    assert out["first_call_seconds"] >= 0.4
+    assert out["seconds"]["mean"] < 0.1

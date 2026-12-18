@@ -51,6 +51,7 @@ from app.cognitive.belief_writer import (
     ExtractionError,
     Failed,
     FailureReason,
+    load_predicates,
     normalize_subject,
     parse_extraction,
 )
@@ -59,6 +60,7 @@ from . import belief_gold as gold
 from .belief_gold import GoldClaim, Run
 
 SCHEMA_VERSION = 1
+VOCABULARY = frozenset(load_predicates())
 NOISE_PER_CLAIM_TURN = 2
 BOOTSTRAP_RESAMPLES = 2000
 CALL_CEILING = 14_400  # D-065: stop and ask above this
@@ -101,6 +103,12 @@ def values_match(a: str, b: str) -> bool:
     if not x or not y:
         return False
     return x == y or _contains_run(x, y) or _contains_run(y, x)
+
+
+def in_vocabulary(record: ExtractedBelief) -> bool:
+    """Precision counts frozen-list predicates only (prereg rule 4). The writer
+    stores anything else as `other`, which never supersedes."""
+    return record.predicate.casefold().replace(" ", "_") in VOCABULARY
 
 
 def record_matches(record: ExtractedBelief, claim: GoldClaim) -> bool:
@@ -260,6 +268,7 @@ class RunScore:
     matched_claim: int = 0
     emitted_noise: int = 0
     noise_weight: float = 0.0
+    out_of_vocabulary: int = 0  # records stored as `other`; not in precision
     update_slots: int = 0
     update_correct: int = 0
     unstated_final: int = 0
@@ -309,7 +318,8 @@ def score_run(
             key = _assertion_key(claim)
             recalled[key] = recalled.get(key, False) or hit
         for record in records:
-            if record.predicate.casefold() == "other":
+            if not in_vocabulary(record):
+                score.out_of_vocabulary += 1
                 continue
             score.emitted_claim += 1
             if any(record_matches(record, c) for c in by_turn.get(turn_id, [])):
@@ -324,7 +334,8 @@ def score_run(
             score.noise_failed += 1
             score.failures[parsed[turn_id].failure or ""] += 1
         for record in records_for.get(turn_id, []):
-            if record.predicate.casefold() == "other":
+            if not in_vocabulary(record):
+                score.out_of_vocabulary += 1
                 continue
             score.emitted_noise += 1
             score.unmatched.append(
@@ -425,6 +436,7 @@ def aggregate(scores: list[RunScore], seed: int = 0) -> dict[str, Any]:
         "records_emitted_weighted": emitted_w,
         "records_label_matched_weighted": matched_w,
         "label_matched_share": (matched_w / emitted_w) if emitted_w else None,
+        "out_of_vocabulary_records": sum(s.out_of_vocabulary for s in scores),
         "unmatched_claim_records": unmatched_claim,
         "unmatched_noise_records_weighted": unmatched_noise_w,
         "update_value": update,
@@ -691,10 +703,14 @@ async def run_timing(
     secs = sorted(r["seconds"] for r in rows)
     median = secs[len(secs) // 2] if secs else 0.0
     plan = project_calls([sample_run(r, seed) for r in runs])
-    per_call = sum(secs) / len(secs) if secs else 0.0
+    # The first call pays the one-off model load, so it is left out of the
+    # per-call cost that the projection multiplies by thousands.
+    steady = [r["seconds"] for r in rows[1:]] or secs
+    per_call = sum(steady) / len(steady) if steady else 0.0
     return {
         "calls": len(rows),
         "failures": Counter(r["failure"] for r in rows if r["failure"]),
+        "first_call_seconds": rows[0]["seconds"] if rows else 0.0,
         "seconds": {
             "mean": round(per_call, 2),
             "median": median,
