@@ -25,7 +25,7 @@ def test_export_import_sqlite_roundtrip(tmp_path, monkeypatch):
     identity_dir = base_dir / ".identity_state"
     identity_dir.mkdir()
 
-    # The config and paths resolve relative to cwd in the actual scripts for cache db
+    # An empty cwd, so no stray state_cache.db is picked up by the migration.
     monkeypatch.chdir(base_dir)
     monkeypatch.setattr(
         config_module.config_instance, "IDENTITY_BASE_PATH", str(identity_dir)
@@ -34,7 +34,8 @@ def test_export_import_sqlite_roundtrip(tmp_path, monkeypatch):
     personality_path = identity_dir / "personality.json"
     history_path = identity_dir / "history.json"
     identity_db_path = identity_dir / "identity_core.db"
-    state_db_path = base_dir / "state_cache.db"
+    # The file the running agent reads, not one in the working directory (#309).
+    state_db_path = identity_dir / "state_cache.db"
 
     personality_path.write_text(
         json.dumps({"name": "Test Persona", "traits": ["kind"]})
@@ -83,6 +84,7 @@ def test_export_import_sqlite_roundtrip(tmp_path, monkeypatch):
     assert (staging_dir / "identity_state" / "history.json").exists()
     assert (staging_dir / "identity_state" / "identity_core.db").exists()
     assert (staging_dir / "state_cache.db").exists()
+    assert not (base_dir / "state_cache.db").exists()
 
     # 4. Mutate original state to simulate data loss / modification
     personality_path.write_text(json.dumps({"name": "Corrupted"}))
