@@ -117,6 +117,8 @@ class ChatBridge(BaseAgent):
             queue.put_nowait(item)
 
     async def _on_chat_output(self, data: dict) -> None:
+        if not self._listeners:
+            return
         self._enqueue(ChatOutput.model_validate(data))
 
     async def _on_chat_input(self, data: dict) -> None:
@@ -211,4 +213,4 @@ async def chat_websocket(websocket: WebSocket) -> None:
 async def _forward(websocket: WebSocket, queue: asyncio.Queue) -> None:
     while True:
         output = await queue.get()
-        await websocket.send_json(output.model_dump())
+        await websocket.send_text(output.model_dump_json())

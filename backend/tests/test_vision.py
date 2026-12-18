@@ -938,3 +938,154 @@ class TestVisionAgentFacialReflex:
             agent = VisionAgent(facial_reflex_model_path=model_path)
 
         assert agent._face_landmarker is sentinel
+
+    @pytest.mark.asyncio
+    @patch("app.vision.agent.ScreenLink")
+    @patch("app.vision.agent.CameraLink")
+    async def test_capture_loop_reuses_bgr_frame_with_zero_decodes_and_skips_haar(
+        self, mock_camera_cls, mock_screen_cls
+    ):
+        import base64
+        import io
+        from types import SimpleNamespace
+
+        import numpy as np
+        from PIL import Image
+
+        import app.vision.agent as agent_mod
+        import app.vision.appraisal as appraisal_mod
+
+        agent = VisionAgent(fps=1000.0)
+        agent.source = "camera"
+        agent.vlm_enabled = True
+        agent.running = True
+        agent.publish = AsyncMock()
+        mock_vlm = MagicMock()
+        mock_vlm.describe_image = AsyncMock(return_value="User smiling at camera.")
+        agent.appraisal = VisualAppraisalService(ollama_client=mock_vlm, interval=0.0)
+
+        cascade = MagicMock()
+        agent._face_cascade = cascade
+
+        fake_lm = MagicMock()
+        fake_lm.detect.return_value = SimpleNamespace(
+            face_blendshapes=[
+                [
+                    _FakeBlendshapeCategory("mouthSmileLeft", 0.9),
+                    _FakeBlendshapeCategory("mouthSmileRight", 0.9),
+                ]
+            ],
+            face_landmarks=[[SimpleNamespace(x=0.25), SimpleNamespace(x=0.50)]],
+        )
+        agent._face_landmarker = fake_lm
+
+        bgr = np.full((360, 512, 3), 120, dtype=np.uint8)
+        buf = io.BytesIO()
+        Image.fromarray(bgr[:, :, ::-1]).save(buf, format="JPEG")
+        jpeg_bytes = buf.getvalue()
+
+        def _one_frame():
+            agent.running = False
+            agent.camera.last_frame_bgr = bgr
+            return jpeg_bytes
+
+        agent.camera.capture_frame = MagicMock(side_effect=_one_frame)
+
+        with (
+            patch.object(
+                agent_mod.cv2, "imdecode", wraps=agent_mod.cv2.imdecode
+            ) as spy_imdecode,
+            patch.object(base64, "b64decode", wraps=base64.b64decode) as spy_b64decode,
+            patch.object(
+                appraisal_mod.VisualAppraisalService,
+                "_compute_visual_vector",
+                wraps=agent.appraisal._compute_visual_vector,
+            ) as spy_vec,
+        ):
+            await agent._capture_loop()
+
+        assert spy_imdecode.call_count == 0
+        assert spy_b64decode.call_count == 0
+        cascade.detectMultiScale.assert_not_called()
+        assert spy_vec.call_count == 1
+
+        topics = [call.args[0] for call in agent.publish.await_args_list]
+        assert Topics.VISION_FACIAL_REFLEX in topics
+        assert Topics.VISION_DESCRIPTION in topics
+        desc_payload = next(
+            call.args[1]
+            for call in agent.publish.await_args_list
+            if call.args[0] == Topics.VISION_DESCRIPTION
+        )
+        from app.config import Config
+        from app.vision.agent import ASSUMED_FACE_WIDTH_M
+
+        expected_dist = (
+            ASSUMED_FACE_WIDTH_M
+            * (Config.VISION_FOCAL_PX * (512 / Config.VISION_FOCAL_REFERENCE_WIDTH_PX))
+        ) / (0.25 * 512)
+        assert desc_payload["user_distance"] == pytest.approx(expected_dist)
+
+    @pytest.mark.asyncio
+    @patch("app.vision.agent.ScreenLink")
+    @patch("app.vision.agent.CameraLink")
+    async def test_capture_loop_decodes_at_most_once_without_in_memory_bgr(
+        self, mock_camera_cls, mock_screen_cls
+    ):
+        import io
+        from types import SimpleNamespace
+
+        from PIL import Image
+
+        import app.vision.agent as agent_mod
+
+        agent = VisionAgent(fps=1000.0)
+        agent.source = "camera"
+        agent.vlm_enabled = True
+        agent.running = True
+        agent.publish = AsyncMock()
+        mock_vlm = MagicMock()
+        mock_vlm.describe_image = AsyncMock(return_value="Scene.")
+        agent.appraisal = VisualAppraisalService(ollama_client=mock_vlm, interval=0.0)
+
+        fake_lm = MagicMock()
+        fake_lm.detect.return_value = SimpleNamespace(
+            face_blendshapes=[],
+            face_landmarks=[[SimpleNamespace(x=0.3), SimpleNamespace(x=0.5)]],
+        )
+        agent._face_landmarker = fake_lm
+
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 64), color=(100, 120, 140)).save(buf, format="JPEG")
+        jpeg_bytes = buf.getvalue()
+
+        def _one_frame():
+            agent.running = False
+            agent.camera.last_frame_bgr = None
+            return jpeg_bytes
+
+        agent.camera.capture_frame = MagicMock(side_effect=_one_frame)
+
+        with patch.object(
+            agent_mod.cv2, "imdecode", wraps=agent_mod.cv2.imdecode
+        ) as spy_imdecode:
+            await agent._capture_loop()
+
+        assert spy_imdecode.call_count == 1
+
+
+def test_requirements_ai_pins_headless_opencv():
+    from pathlib import Path
+
+    req_ai = (Path(__file__).resolve().parents[1] / "requirements-ai.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "opencv-python-headless" in req_ai
+    lines = [
+        line.strip()
+        for line in req_ai.splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert not any(
+        line.startswith("opencv-python>=") or line == "opencv-python" for line in lines
+    )

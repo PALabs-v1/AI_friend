@@ -42,11 +42,14 @@ result" that does not pass through `ensure_committable`.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from enum import Enum
+from functools import lru_cache
 from typing import Any
 
 import jsonschema
+from jsonschema.validators import validator_for
 from pydantic import BaseModel, Field
 
 from app.llm.model_manifest import ModelCapability, get_model_capability
@@ -327,6 +330,22 @@ def _check_allowed_claims(
     return errors
 
 
+def _only_str_keys(obj: Any) -> bool:
+    if isinstance(obj, dict):
+        return all(isinstance(k, str) and _only_str_keys(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return all(_only_str_keys(v) for v in obj)
+    return True
+
+
+@lru_cache(maxsize=128)
+def _compiled_schema_validator(schema_json: str) -> Any:
+    schema = json.loads(schema_json)
+    validator_cls = validator_for(schema)
+    validator_cls.check_schema(schema)
+    return validator_cls(schema)
+
+
 def _check_schema_definition(
     parsed_output: Any, schema_definition: dict[str, Any]
 ) -> list[str]:
@@ -335,7 +354,22 @@ def _check_schema_definition(
     subset that would only ever cover whatever someone remembered to
     implement."""
     try:
-        jsonschema.validate(instance=parsed_output, schema=schema_definition)
+        schema_json: str | None = None
+        if isinstance(schema_definition, dict) and _only_str_keys(schema_definition):
+            try:
+                schema_json = json.dumps(
+                    schema_definition,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+            except (TypeError, ValueError):
+                schema_json = None
+
+        if schema_json is not None:
+            _compiled_schema_validator(schema_json).validate(parsed_output)
+        else:
+            jsonschema.validate(instance=parsed_output, schema=schema_definition)
     except jsonschema.ValidationError as exc:
         return [f"schema validation failed: {exc.message}"]
     except jsonschema.SchemaError as exc:
@@ -369,7 +403,9 @@ def validate_execution_result(
     errors = list(_check_allowed_claims(request, result))
 
     if request.schema_definition is not None:
-        errors.extend(_check_schema_definition(result.parsed_output, request.schema_definition))
+        errors.extend(
+            _check_schema_definition(result.parsed_output, request.schema_definition)
+        )
 
     if custom_validator is not None:
         try:
@@ -380,7 +416,9 @@ def validate_execution_result(
             # supposed to be strengthening -- record it as a failure instead.
             errors.append(f"custom_validator raised {type(exc).__name__}: {exc}")
 
-    return result.model_copy(update={"validated": not errors, "validation_errors": errors})
+    return result.model_copy(
+        update={"validated": not errors, "validation_errors": errors}
+    )
 
 
 class RoleResultRejected(Exception):

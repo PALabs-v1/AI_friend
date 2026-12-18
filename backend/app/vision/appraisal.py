@@ -7,6 +7,7 @@ Rate-limited and cached to prevent excessive VLM calls on a laptop GPU.
 
 import logging
 import time
+from typing import Any
 
 from ..llm.model_roles import ModelRole
 
@@ -87,8 +88,10 @@ class VisualAppraisalService:
         """Check if enough time has elapsed since the last VLM call."""
         return (time.time() - self._last_appraisal_time) >= self.interval
 
-    def _compute_visual_vector(self, frame_b64: str) -> list[float] | None:
-        """Convert base64 JPEG frame to a downsampled 16x16 grayscale vector.
+    def _compute_visual_vector(
+        self, frame_b64: str, frame_bgr: Any = None
+    ) -> list[float] | None:
+        """Convert base64 JPEG or in-memory BGR frame to a 16x16 grayscale vector.
 
         Returns None when no perceptually-continuous downsampling path is
         available, so the caller can disable habituation explicitly rather
@@ -99,6 +102,19 @@ class VisualAppraisalService:
         fallback that reads as graceful degradation while silently removing
         the very thing it was supposed to degrade gracefully.
         """
+        if frame_bgr is not None:
+            try:
+                import cv2
+
+                gray = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
+                resized = cv2.resize(gray, (16, 16))
+                return (resized.flatten().astype(float) / 255.0).tolist()
+            except Exception as e:
+                logger.debug(
+                    "[VisualAppraisal] Direct frame downsampling failed, trying JPEG decode: %s",
+                    e,
+                )
+
         import base64
 
         try:
@@ -139,7 +155,7 @@ class VisualAppraisalService:
 
         return None
 
-    async def appraise(self, frame_b64: str) -> str:
+    async def appraise(self, frame_b64: str, frame_bgr: Any = None) -> str:
         """
         Analyze a frame and return a semantic description.
 
@@ -157,7 +173,11 @@ class VisualAppraisalService:
         self.last_frame_was_novel = True
 
         # Compute delta to evaluate sensory habituation
-        current_vector = self._compute_visual_vector(frame_b64)
+        current_vector = (
+            self._compute_visual_vector(frame_b64, frame_bgr=frame_bgr)
+            if frame_bgr is not None
+            else self._compute_visual_vector(frame_b64)
+        )
         if current_vector is None:
             if not self._habituation_disabled_logged:
                 logger.warning(

@@ -5,6 +5,7 @@ import math
 import numbers
 import re
 import time
+import unicodedata
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -211,7 +212,7 @@ _GROUNDING_STOPWORDS = frozenset(
 # alone never rejects anything -- see _self_claim_gaps, which needs an
 # ungrounded proper noun or year before it will fire.
 _SELF_CLAIM_RE = re.compile(
-    r"\bmy\s+[a-z][a-z']*"
+    r"\bmy\s+[^\W\d_](?:[^\W\d_]|')*"
     r"|\bi\s+(?:grew up|was born|studied|graduated)\b"
     r"|\bi\s+(?:live|lived|moved)\s+(?:in|to|at)\b"
     r"|\bi\s+used\s+to\s+live\b"
@@ -227,7 +228,7 @@ _NON_NAME_CAPITALS = frozenset({"i", "i'm", "i've", "oh", "yeah", "haan", "arre"
 # What counts as a "specific" in a self-claim: a capitalised word that is not
 # sentence-initial (a name, a place, an institution) or a number long enough to
 # be a year rather than an age or a count.
-_SELF_SPECIFIC_RE = re.compile(r"\b([A-Z][A-Za-z']{2,}|\d{3,})\b")
+_SELF_SPECIFIC_RE = re.compile(r"\b([^\W\d_](?:[^\W\d_]|'){2,}|\d{3,})\b")
 
 # _SELF_CLAIM_RE catches the agent *asserting* something about its own life.
 # This catches the user *asking* about it, and it is the better signal of the
@@ -241,7 +242,7 @@ _SELF_SPECIFIC_RE = re.compile(r"\b([A-Z][A-Za-z']{2,}|\d{3,})\b")
 # questions: an assertion is naturally past ("I studied"), a question puts the
 # tense in the auxiliary and leaves the verb bare ("did you study").
 _SELF_QUERY_RE = re.compile(
-    r"\byour\s+[a-z][a-z']*"
+    r"\byour\s+[^\W\d_](?:[^\W\d_]|')*"
     r"|\byou\s+(?:grow|grew)\s+up\b"
     r"|\byou\s+(?:was|were)\s+born\b"
     r"|\byou\s+(?:study|studied|graduate|graduated)\b"
@@ -260,7 +261,19 @@ _QUESTION_RE = re.compile(
     re.IGNORECASE,
 )
 
-_QUERY_WORD_RE = re.compile(r"\b[a-z][a-z']{2,}\b")
+_QUERY_WORD_RE = re.compile(r"\b[^\W\d_](?:[^\W\d_]|'){2,}\b")
+_USER_GROUNDING_WORD_RE = re.compile(r"\b[^\W\d_]{3,}\b")
+_SELF_GROUNDING_WORD_RE = re.compile(r"\b(?:[^\W_]|'){3,}\b")
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+_FORBIDDEN_PARTIAL_PHRASES = (
+    "as an ai",
+    "i am an ai",
+    "how can i help you",
+    "as a language model",
+)
+_WS_COLLAPSE_RE = re.compile(r"\s+")
+_WORD_CHAR_RE = re.compile(r"\w")
+_STREAM_VALIDATION_WINDOW = 64
 _MAX_QUESTION_GAPS = 4
 
 
@@ -401,6 +414,15 @@ class _ChatStreamState:
     """
 
     __slots__ = (
+        "_val_backtick_tail",
+        "_val_debracketed_tail",
+        "_val_detagged_tail",
+        "_val_lower_tail",
+        "_val_norm_tail",
+        "_val_pending_tag",
+        "_val_prefix_decided",
+        "_val_raw_tail",
+        "_val_synced_len",
         "accumulated_response",
         "checked_start",
         "dominance",
@@ -416,6 +438,44 @@ class _ChatStreamState:
         self.checked_start = False
         self.has_hesitated = False
         self.dominance = dominance
+        self._val_synced_len = 0
+        self._val_prefix_decided = False
+        self._val_backtick_tail = ""
+        self._val_lower_tail = ""
+        self._val_raw_tail = ""
+        self._val_debracketed_tail = ""
+        self._val_norm_tail = ""
+        self._val_detagged_tail = ""
+        self._val_pending_tag = ""
+
+
+def _append_collapsed(text: str, piece: str) -> str:
+    """Append to whitespace-collapsed text without creating a double space."""
+    if text.endswith(" ") and piece.startswith(" "):
+        piece = piece[1:]
+    return text + piece
+
+
+def _feed_detagger(chunk: str, detagged: str, pending: str) -> tuple[str, str]:
+    """Advance the streaming tag stripper; `pending` holds an unclosed `<...`."""
+    idx = 0
+    while idx < len(chunk):
+        lt = chunk.find("<", idx)
+        if not pending:
+            if lt == -1:
+                return _append_collapsed(detagged, chunk[idx:]), ""
+            detagged = _append_collapsed(detagged, chunk[idx:lt])
+            pending, idx = "<", lt + 1
+            continue
+        gt = chunk.find(">", idx)
+        if gt != -1 and (lt == -1 or gt < lt):
+            pending, idx = "", gt + 1
+        elif lt != -1:
+            detagged = _append_collapsed(detagged, pending + chunk[idx:lt])
+            pending, idx = "<", lt + 1
+        else:
+            return detagged, pending + chunk[idx:]
+    return detagged, pending
 
 
 def _memory_relevance(memory: dict[str, Any]) -> float:
@@ -600,8 +660,26 @@ class ActionService:
             yield {"type": "error", "data": str(exc)}
             yield {"type": "done", "data": ""}
 
+    @staticmethod
+    def _build_user_grounding_words(surfaced, user_message: str) -> set[str]:
+        grounding_text = " ".join((m.get("content") or "") for m in (surfaced or []))
+        grounding_text = f"{grounding_text} {user_message or ''}".lower()
+        return set(_USER_GROUNDING_WORD_RE.findall(grounding_text))
+
+    def _build_self_grounded_words(self, surfaced, user_message: str) -> set[str]:
+        grounding_text = " ".join((m.get("content") or "") for m in (surfaced or []))
+        grounding_text = f"{grounding_text} {user_message or ''}".lower()
+        grounded = set(_SELF_GROUNDING_WORD_RE.findall(grounding_text))
+        grounded |= getattr(self.self_knowledge, "known_terms", None) or set()
+        return grounded
+
     def _check_user_memory_grounding(
-        self, response: str, surfaced, user_message: str
+        self,
+        response: str,
+        surfaced,
+        user_message: str,
+        *,
+        _grounding_words: set[str] | None = None,
     ) -> tuple[bool, str]:
         """Deterministic anti-hallucination gate for fabricated shared memories.
 
@@ -617,15 +695,17 @@ class ActionService:
         if not response or not _MEMORY_CLAIM_RE.search(response):
             return True, ""
 
-        grounding_text = " ".join((m.get("content") or "") for m in (surfaced or []))
-        grounding_text = f"{grounding_text} {user_message or ''}".lower()
-        grounding_words = set(re.findall(r"\b[a-z]{3,}\b", grounding_text))
+        grounding_words = (
+            _grounding_words
+            if _grounding_words is not None
+            else self._build_user_grounding_words(surfaced, user_message)
+        )
 
-        for sentence in re.split(r"(?<=[.!?])\s+", response):
+        for sentence in _SENTENCE_SPLIT_RE.split(response):
             if not _MEMORY_CLAIM_RE.search(sentence):
                 continue
             claim_words = (
-                set(re.findall(r"\b[a-z]{3,}\b", sentence.lower()))
+                set(_USER_GROUNDING_WORD_RE.findall(sentence.lower()))
                 - _GROUNDING_STOPWORDS
             )
             # Only act when the claim has at least two unsupported specifics;
@@ -643,7 +723,14 @@ class ActionService:
                 )
         return True, ""
 
-    def _self_claim_gaps(self, response: str, surfaced, user_message: str) -> list[str]:
+    def _self_claim_gaps(
+        self,
+        response: str,
+        surfaced,
+        user_message: str,
+        *,
+        _grounded: set[str] | None = None,
+    ) -> list[str]:
         """Specifics the response asserts about the agent's own life, ungrounded.
 
         Fires only on *proper nouns and numbers* inside a biographical
@@ -667,13 +754,14 @@ class ActionService:
         if not response or not _SELF_CLAIM_RE.search(response):
             return []
 
-        grounding_text = " ".join((m.get("content") or "") for m in (surfaced or []))
-        grounding_text = f"{grounding_text} {user_message or ''}".lower()
-        grounded = set(re.findall(r"\b[a-z0-9']{3,}\b", grounding_text))
-        grounded |= getattr(self.self_knowledge, "known_terms", None) or set()
+        grounded = (
+            _grounded
+            if _grounded is not None
+            else self._build_self_grounded_words(surfaced, user_message)
+        )
 
         gaps: list[str] = []
-        for raw_sentence in re.split(r"(?<=[.!?])\s+", response):
+        for raw_sentence in _SENTENCE_SPLIT_RE.split(response):
             sentence = raw_sentence.strip()
             triggers = [m.span() for m in _SELF_CLAIM_RE.finditer(sentence)]
             if not triggers:
@@ -689,7 +777,10 @@ class ActionService:
                 # a list of trigger words to keep in sync with the pattern.
                 if any(s <= match.start() < e for s, e in triggers):
                     continue
-                token = match.group(1).lower()
+                raw_token = match.group(1)
+                if not (raw_token[0].isupper() or raw_token[0].isdigit()):
+                    continue
+                token = raw_token.lower()
                 if token in _NON_NAME_CAPITALS:
                     continue
                 if token not in grounded:
@@ -697,10 +788,17 @@ class ActionService:
         return gaps
 
     def _check_self_grounding(
-        self, response: str, surfaced, user_message: str
+        self,
+        response: str,
+        surfaced,
+        user_message: str,
+        *,
+        _grounded: set[str] | None = None,
     ) -> tuple[bool, str]:
         """Reject a response that invents concrete facts about the agent itself."""
-        if not self._self_claim_gaps(response, surfaced, user_message):
+        if not self._self_claim_gaps(
+            response, surfaced, user_message, _grounded=_grounded
+        ):
             return True, ""
         return (
             False,
@@ -716,7 +814,13 @@ class ActionService:
         )
 
     def _check_response_grounding(
-        self, response: str, surfaced, user_message: str
+        self,
+        response: str,
+        surfaced,
+        user_message: str,
+        *,
+        _user_grounding_words: set[str] | None = None,
+        _self_grounded: set[str] | None = None,
     ) -> tuple[bool, str]:
         """Both grounding gates: the user's past, then the agent's own.
 
@@ -725,25 +829,91 @@ class ActionService:
         without the retry path having to grow a second branch.
         """
         is_grounded, reason = self._check_user_memory_grounding(
-            response, surfaced, user_message
+            response, surfaced, user_message, _grounding_words=_user_grounding_words
         )
         if not is_grounded:
             return is_grounded, reason
-        return self._check_self_grounding(response, surfaced, user_message)
+        return self._check_self_grounding(
+            response, surfaced, user_message, _grounded=_self_grounded
+        )
+
+    @staticmethod
+    def _trim_validation_tail(text: str) -> str:
+        if len(text) <= _STREAM_VALIDATION_WINDOW:
+            return text
+        cut = len(text) - _STREAM_VALIDATION_WINDOW
+        tail = text[cut:]
+        if _WORD_CHAR_RE.match(text[cut - 1]):
+            return "x" + tail
+        return tail
+
+    def _validate_stream_chunk(
+        self, chunk: str, state: "_ChatStreamState", goal: str
+    ) -> tuple[bool, str]:
+        """Incremental equivalent of `_validate_partial_response` over chunks."""
+        if len(state.accumulated_response) != state._val_synced_len:
+            return self._validate_partial_response(
+                state.accumulated_response + chunk, goal
+            )
+
+        prefix_decided = state._val_prefix_decided
+        if not prefix_decided:
+            head = chunk.lstrip()
+            if head.startswith(("{", "[")):
+                return False, "Formatting anomaly (JSON/Markdown)"
+            prefix_decided = bool(head)
+
+        backtick_window = state._val_backtick_tail + chunk
+        if "```" in backtick_window:
+            return False, "Formatting anomaly (JSON/Markdown)"
+
+        chunk_lower = chunk.lower()
+        lower_window = state._val_lower_tail + chunk_lower
+        for phrase in _FORBIDDEN_PARTIAL_PHRASES:
+            if phrase in lower_window:
+                return False, f"Forbidden AI persona phrase: '{phrase}'"
+
+        # The same four readings `_match_views` takes, each kept as a tail.
+        piece = _WS_COLLAPSE_RE.sub(" ", chunk_lower)
+        raw = _WS_COLLAPSE_RE.sub(" ", state._val_raw_tail + piece)
+        debracketed = _WS_COLLAPSE_RE.sub(
+            " ",
+            state._val_debracketed_tail + piece.replace("<", " ").replace(">", " "),
+        )
+        normalized = _WS_COLLAPSE_RE.sub(
+            " ", state._val_norm_tail + unicodedata.normalize("NFKD", piece)
+        )
+        detagged, pending = _feed_detagger(
+            piece, state._val_detagged_tail, state._val_pending_tag
+        )
+        if len(pending) > _STREAM_VALIDATION_WINDOW * 2:
+            pending = "<" + self._trim_validation_tail(pending[1:])
+        views = (raw, debracketed, normalized, detagged + pending)
+        if any(
+            _HOSTILE_TO_USER.search(_WS_COLLAPSE_RE.sub(" ", view).strip())
+            for view in views
+        ):
+            return False, "Safety/Toxicity boundary violation"
+
+        state._val_prefix_decided = prefix_decided
+        state._val_backtick_tail = backtick_window[-2:]
+        state._val_lower_tail = lower_window[-24:]
+        state._val_raw_tail = self._trim_validation_tail(raw)
+        state._val_debracketed_tail = self._trim_validation_tail(debracketed)
+        state._val_norm_tail = self._trim_validation_tail(normalized)
+        state._val_detagged_tail = self._trim_validation_tail(detagged)
+        state._val_pending_tag = pending
+        state._val_synced_len += len(chunk)
+        return True, ""
 
     def _validate_partial_response(self, text: str, goal: str) -> tuple[bool, str]:
         stripped = text.strip()
         if stripped.startswith(("{", "[")) or "```" in text:
             return False, "Formatting anomaly (JSON/Markdown)"
 
-        forbidden = [
-            "as an ai",
-            "i am an ai",
-            "how can i help you",
-            "as a language model",
-        ]
-        for phrase in forbidden:
-            if phrase in text.lower():
+        lowered = text.lower()
+        for phrase in _FORBIDDEN_PARTIAL_PHRASES:
+            if phrase in lowered:
                 return False, f"Forbidden AI persona phrase: '{phrase}'"
 
         # Phase 3.2 friction audit: this used to be `\b(toxic|hate)\b`, a bare
@@ -758,7 +928,7 @@ class ActionService:
         # from the exact word a blunt persona might legitimately use. Two
         # independent implementations of "is this hostile" had drifted apart;
         # now both use the same narrow, contempt-at-the-user definition.
-        if any(_HOSTILE_TO_USER.search(view) for view in _match_views(text.lower())):
+        if any(_HOSTILE_TO_USER.search(view) for view in _match_views(lowered)):
             return False, "Safety/Toxicity boundary violation"
 
         return True, ""
@@ -1220,7 +1390,7 @@ class ActionService:
             state.has_hesitated = True
 
         candidate = state.accumulated_response + text
-        is_valid, reason = self._validate_partial_response(candidate, goal)
+        is_valid, reason = self._validate_stream_chunk(text, state, goal)
         if not is_valid:
             raise MetacognitiveException(reason)
 
@@ -1456,9 +1626,29 @@ class ActionService:
             role=ModelRole.REALIZATION,
         ).__aiter__()
         deadline = time.monotonic() + stream_budget
-        accumulated_retry_response = ""
         is_valid = True
         emitted_any = False
+        user_grounding_words = self._build_user_grounding_words(surfaced, msg)
+        self_grounded_words = self._build_self_grounded_words(surfaced, msg)
+        grounding_tail_start = 0
+
+        def _check_incremental_grounding(candidate: str) -> tuple[bool, str, int]:
+            window = candidate[grounding_tail_start:]
+            ok, reason = self._check_response_grounding(
+                window,
+                surfaced,
+                msg,
+                _user_grounding_words=user_grounding_words,
+                _self_grounded=self_grounded_words,
+            )
+            if not ok:
+                return False, reason, grounding_tail_start
+            next_start = grounding_tail_start
+            window_len = len(window)
+            for match in _SENTENCE_SPLIT_RE.finditer(window):
+                if match.end() < window_len:
+                    next_start = grounding_tail_start + match.end()
+            return True, "", next_start
 
         while is_valid:
             remaining = deadline - time.monotonic()
@@ -1475,8 +1665,10 @@ class ActionService:
                 continue
 
             for clean_chunk in self._visible_segments(raw_chunk, cot_state):
-                candidate = accumulated_retry_response + clean_chunk
-                is_valid, _ = self._validate_partial_response(candidate, plan.goal)
+                candidate = cot_state.accumulated_response + clean_chunk
+                is_valid, _ = self._validate_stream_chunk(
+                    clean_chunk, cot_state, plan.goal
+                )
                 if not is_valid:
                     logger.warning(
                         "[System 3] Retry also violated constraints; yielding safe fallback."
@@ -1485,10 +1677,12 @@ class ActionService:
                     yield {"type": "content", "data": _SAFE_FALLBACK_LINE}
                     break
 
-                # Check grounding on the accumulated response so far
-                is_retry_grounded, retry_ground_reason = self._check_response_grounding(
-                    candidate, surfaced, msg
-                )
+                # Check grounding only from the start of the active sentence.
+                (
+                    is_retry_grounded,
+                    retry_ground_reason,
+                    grounding_tail_start,
+                ) = _check_incremental_grounding(candidate)
                 if not is_retry_grounded:
                     logger.warning(
                         f"[System 3] Retry fabricated a memory claim: {retry_ground_reason}. Yielding safe fallback."
@@ -1500,14 +1694,14 @@ class ActionService:
 
                 emitted_any = True
                 yield {"type": "content", "data": clean_chunk}
-                accumulated_retry_response = candidate
+                cot_state.accumulated_response = candidate
 
         if is_valid:
             trailing = "".join(self._visible_trailing(sanitizer.flush(), cot_state))
             if trailing:
-                candidate = accumulated_retry_response + trailing
-                is_valid_trail, _ = self._validate_partial_response(
-                    candidate, plan.goal
+                candidate = cot_state.accumulated_response + trailing
+                is_valid_trail, _ = self._validate_stream_chunk(
+                    trailing, cot_state, plan.goal
                 )
                 if not is_valid_trail:
                     logger.warning(
@@ -1517,8 +1711,8 @@ class ActionService:
                     yield {"type": "content", "data": _SAFE_FALLBACK_LINE}
                 else:
                     # Check grounding on trailing content too
-                    is_trail_grounded, trail_ground_reason = (
-                        self._check_response_grounding(candidate, surfaced, msg)
+                    is_trail_grounded, trail_ground_reason, _ = (
+                        _check_incremental_grounding(candidate)
                     )
                     if not is_trail_grounded:
                         logger.warning(

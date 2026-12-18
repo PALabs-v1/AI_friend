@@ -103,3 +103,24 @@ def test_camera_link_releases_stale_handle_before_reopening():
 
         stale_cap.release.assert_called_once()
         assert link.cap is fresh_cap
+
+
+def test_camera_link_exposes_resized_bgr_frame_alongside_jpeg():
+    import numpy as np
+
+    link = links_module.CameraLink()
+    raw_bgr = np.zeros((720, 1280, 3), dtype=np.uint8)
+    cap = MagicMock()
+    cap.isOpened.return_value = True
+    cap.read.return_value = (True, raw_bgr)
+    link.cap = cap
+
+    jpeg = link.capture_frame()
+
+    assert jpeg is not None
+    assert isinstance(link.last_frame_bgr, np.ndarray)
+    assert link.last_frame_bgr.shape[1] == 512
+
+    cap.read.return_value = (False, None)
+    assert link.capture_frame() is None
+    assert link.last_frame_bgr is None

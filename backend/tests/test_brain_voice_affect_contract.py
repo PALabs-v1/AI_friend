@@ -192,3 +192,54 @@ async def test_brain_agent_publishes_the_affect_vector_to_chat_output():
         "pause_bias",
         "paralinguistic_tags",
     }.isdisjoint(published)
+
+
+def test_derive_expression_wire_skips_model_dump_roundtrip(monkeypatch):
+    from app.cognitive.expression import SpeechExpression, derive_speech_expression
+    from app.contracts import SpeechExpressionWire
+
+    agent = BrainAgent(
+        ollama_url="http://127.0.0.1:11434",
+        graph_db=MagicMock(),
+        memory_store=MagicMock(),
+        conversation_store=MagicMock(),
+    )
+    state_snap = {
+        "valence": -0.35,
+        "arousal": 0.7,
+        "dominance": 0.3,
+        "fatigue": 0.2,
+        "cortisol": 0.3,
+        "dopamine": 0.4,
+        "adrenaline": 0.1,
+    }
+    expected = SpeechExpressionWire.model_validate(
+        derive_speech_expression(state_snap, None).model_dump()
+    )
+
+    dump_calls = 0
+    validate_calls = 0
+    real_dump = SpeechExpression.model_dump
+    real_validate = SpeechExpressionWire.model_validate
+
+    def counting_dump(self, *args, **kwargs):
+        nonlocal dump_calls
+        dump_calls += 1
+        return real_dump(self, *args, **kwargs)
+
+    def counting_validate(cls, *args, **kwargs):
+        nonlocal validate_calls
+        validate_calls += 1
+        return real_validate(*args, **kwargs)
+
+    monkeypatch.setattr(SpeechExpression, "model_dump", counting_dump)
+    monkeypatch.setattr(
+        SpeechExpressionWire, "model_validate", classmethod(counting_validate)
+    )
+
+    wire = agent._derive_expression_wire(state_snap)
+
+    assert wire is not None
+    assert dump_calls == 0
+    assert validate_calls == 0
+    assert wire.model_dump() == expected.model_dump()

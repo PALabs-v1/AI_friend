@@ -245,7 +245,9 @@ def test_validate_execution_result_schema_check_rejects_missing_required_field()
     validated = validate_execution_result(request, result)
 
     assert validated.validated is False
-    assert any("schema validation failed" in error for error in validated.validation_errors)
+    assert any(
+        "schema validation failed" in error for error in validated.validation_errors
+    )
 
 
 def test_validate_execution_result_schema_check_accepts_valid_shape():
@@ -273,11 +275,15 @@ def test_validate_execution_result_schema_check_accepts_valid_shape():
 def test_validate_execution_result_custom_validator_can_reject():
     request = RoleExecutionRequest(role=ModelRole.INTERPRETATION, prompt="x")
     result = RoleExecutionResult(
-        role=ModelRole.INTERPRETATION, raw_output="ok", parsed_output={"intent": "unknown"}
+        role=ModelRole.INTERPRETATION,
+        raw_output="ok",
+        parsed_output={"intent": "unknown"},
     )
 
     validated = validate_execution_result(
-        request, result, custom_validator=lambda parsed: parsed.get("intent") != "unknown"
+        request,
+        result,
+        custom_validator=lambda parsed: parsed.get("intent") != "unknown",
     )
 
     assert validated.validated is False
@@ -293,7 +299,9 @@ def test_validate_execution_result_custom_validator_exception_is_recorded_not_ra
     def broken_validator(_parsed):
         raise RuntimeError("boom")
 
-    validated = validate_execution_result(request, result, custom_validator=broken_validator)
+    validated = validate_execution_result(
+        request, result, custom_validator=broken_validator
+    )
 
     assert validated.validated is False
     assert any("boom" in error for error in validated.validation_errors)
@@ -313,7 +321,9 @@ def test_validate_execution_result_is_pure_and_returns_a_new_object():
 @pytest.mark.parametrize(
     "strategy", [FallbackStrategy.TEMPLATE_PROCEDURE, FallbackStrategy.ROLE_DEGRADATION]
 )
-def test_fallback_results_are_rejected_until_they_pass_the_same_gate_as_native(strategy):
+def test_fallback_results_are_rejected_until_they_pass_the_same_gate_as_native(
+    strategy,
+):
     """The fix's core requirement: TEMPLATE_PROCEDURE and ROLE_DEGRADATION
     results are not exempt from validation just because a fallback was
     already chosen by negotiation -- they must pass through
@@ -380,7 +390,9 @@ def test_scenario_b_local_compact_context_window_triggers_role_degradation():
     # qwen2.5:3b's manifest context_window (32768) is below COMPRESSION's
     # floor (65536): this is the real, already-catalogued model the repo
     # runs, not a synthetic capability.
-    ok, strategy, details = negotiator.negotiate_role(ModelRole.COMPRESSION, "qwen2.5:3b")
+    ok, strategy, details = negotiator.negotiate_role(
+        ModelRole.COMPRESSION, "qwen2.5:3b"
+    )
 
     assert ok is False
     assert strategy == FallbackStrategy.ROLE_DEGRADATION.value
@@ -468,7 +480,9 @@ def test_missing_structured_output_triggers_template_procedure():
     negotiator = ProviderCapabilityNegotiator()
     incapable = _capability(structured_output=False)
 
-    ok, strategy, details = negotiator.evaluate_capability(ModelRole.PLANNING, incapable)
+    ok, strategy, details = negotiator.evaluate_capability(
+        ModelRole.PLANNING, incapable
+    )
 
     assert ok is False
     assert strategy == FallbackStrategy.TEMPLATE_PROCEDURE.value
@@ -554,7 +568,12 @@ def test_model_roles_module_has_no_authoritative_state_or_identity_coupling():
     reaching into them."""
     source = (BACKEND_ROOT / "app/llm/model_roles.py").read_text(encoding="ascii")
 
-    forbidden_symbols = ["StateService", "AgentState", "IdentityManager", "PersonaProfile"]
+    forbidden_symbols = [
+        "StateService",
+        "AgentState",
+        "IdentityManager",
+        "PersonaProfile",
+    ]
     for symbol in forbidden_symbols:
         assert symbol not in source, f"model_roles.py must not reference {symbol}"
 
@@ -567,7 +586,8 @@ def test_provider_capability_negotiator_exposes_no_mutating_methods():
     public_methods = [
         name
         for name in dir(ProviderCapabilityNegotiator)
-        if not name.startswith("_") and callable(getattr(ProviderCapabilityNegotiator, name))
+        if not name.startswith("_")
+        and callable(getattr(ProviderCapabilityNegotiator, name))
     ]
 
     assert set(public_methods) == {"evaluate_capability", "negotiate_role"}
@@ -623,7 +643,9 @@ def test_structured_vision_percept_composes_nested_models():
         track_ids=["t1"],
         identity_estimates=[IdentityEstimate(person_id="p1", confidence=0.8)],
         objects=[DetectedObject(label="mug", confidence=0.9)],
-        spatial_relations=[SpatialRelation(subject="mug", relation="on", object="table")],
+        spatial_relations=[
+            SpatialRelation(subject="mug", relation="on", object="table")
+        ],
     )
 
     assert percept.identity_estimates[0].person_id == "p1"
@@ -713,7 +735,7 @@ def test_facial_observable_rejects_reviewer_probe_phrases_in_muscle_movement(phr
 
 
 def test_emotion_lexicon_does_not_flag_the_common_nonemotional_sense_of_content():
-    """"content" was removed from the lexicon specifically because, once
+    """ "content" was removed from the lexicon specifically because, once
     applied to free-form scene_deltas text, it collides constantly with its
     ordinary sense ("the content of the frame") rather than an emotional
     claim. A regression here would mean benign captions get spuriously
@@ -722,7 +744,9 @@ def test_emotion_lexicon_does_not_flag_the_common_nonemotional_sense_of_content(
 
 
 @pytest.mark.parametrize("phrase", _REVIEWER_PROBE_PHRASES)
-def test_validate_vision_invariants_rejects_reviewer_probe_phrases_in_scene_deltas(phrase):
+def test_validate_vision_invariants_rejects_reviewer_probe_phrases_in_scene_deltas(
+    phrase,
+):
     """scene_deltas has no per-item constructor-time validator (it is
     free-form text), so this is the first line of defense for it --
     exactly the gap the review demonstrated with a plain
@@ -852,10 +876,16 @@ def test_spatial_tracking_adapter_builds_structured_percept():
 
     raw = {
         "track_ids": ["t1", "t2"],
-        "objects": [{"label": "mug", "confidence": 0.9, "spatial_relation": "on_table"}],
+        "objects": [
+            {"label": "mug", "confidence": 0.9, "spatial_relation": "on_table"}
+        ],
         "identity_estimates": [{"person_id": "p1", "confidence": 0.6}],
         "facial_observables": [
-            {"action_units": ["AU12", "AU6"], "confidence": 0.75, "muscle_movement": "cheek raise"}
+            {
+                "action_units": ["AU12", "AU6"],
+                "confidence": 0.75,
+                "muscle_movement": "cheek raise",
+            }
         ],
         "spatial_relations": [{"subject": "mug", "relation": "on", "object": "table"}],
         "actions_events": ["hand_raised"],
@@ -916,7 +946,16 @@ def test_spatial_tracking_adapter_handles_none_raw_data():
 
 
 @pytest.mark.parametrize(
-    "list_field", ["track_ids", "objects", "identity_estimates", "facial_observables", "spatial_relations", "actions_events", "scene_deltas"]
+    "list_field",
+    [
+        "track_ids",
+        "objects",
+        "identity_estimates",
+        "facial_observables",
+        "spatial_relations",
+        "actions_events",
+        "scene_deltas",
+    ],
 )
 def test_spatial_tracking_adapter_coerces_none_list_field_to_empty(list_field):
     """A key present with an explicit None value is the sharp edge here:
@@ -966,7 +1005,10 @@ def test_spatial_tracking_adapter_never_raises_on_malformed_raw_data(raw_data):
     assert isinstance(percept, StructuredVisionPercept)
 
 
-@pytest.mark.parametrize("bad_staleness", [float("nan"), float("inf"), float("-inf"), -50.0, "not-a-number", None])
+@pytest.mark.parametrize(
+    "bad_staleness",
+    [float("nan"), float("inf"), float("-inf"), -50.0, "not-a-number", None],
+)
 def test_spatial_tracking_adapter_defaults_invalid_staleness_to_zero(bad_staleness):
     percept = SpatialTrackingVisionAdapter().process({"staleness_ms": bad_staleness})
 
@@ -1044,6 +1086,73 @@ def test_to_percept_envelope_raises_on_tampered_percept():
         to_percept_envelope(percept)
 
 
+def test_validate_execution_result_reuses_compiled_schema_validator(monkeypatch):
+    import app.llm.model_roles as model_roles_mod
+
+    model_roles_mod._compiled_schema_validator.cache_clear()
+    calls = 0
+    real_validator_for = model_roles_mod.validator_for
+
+    def counting_validator_for(schema):
+        nonlocal calls
+        calls += 1
+        return real_validator_for(schema)
+
+    monkeypatch.setattr(model_roles_mod, "validator_for", counting_validator_for)
+
+    schema = {
+        "type": "object",
+        "required": ["plan_id", "steps"],
+        "properties": {"steps": {"type": "array"}},
+    }
+    req1 = RoleExecutionRequest(
+        role=ModelRole.PLANNING, prompt="x", schema_definition=schema
+    )
+    req2 = RoleExecutionRequest(
+        role=ModelRole.PLANNING, prompt="x", schema_definition=dict(schema)
+    )
+    ok_res = RoleExecutionResult(
+        role=ModelRole.PLANNING,
+        raw_output="ok",
+        parsed_output={"plan_id": "p1", "steps": ["a"]},
+    )
+    bad_res = RoleExecutionResult(
+        role=ModelRole.PLANNING,
+        raw_output="bad",
+        parsed_output={"plan_id": "p1"},
+    )
+
+    assert validate_execution_result(req1, ok_res).validated is True
+    assert validate_execution_result(req2, bad_res).validated is False
+    assert calls == 1
+
+    # Mutating the schema dict must invalidate the key rather than reuse stale rules.
+    assert req1.schema_definition is not None
+    req1.schema_definition["required"] = ["plan_id", "steps", "extra"]
+    assert validate_execution_result(req1, ok_res).validated is False
+    assert calls == 2
+
+    # Invalid schema fails closed without poisoning the cache.
+    bad_schema_req = RoleExecutionRequest(
+        role=ModelRole.PLANNING,
+        prompt="x",
+        schema_definition={"type": "not-a-json-schema-type"},
+    )
+    invalid_schema_res = validate_execution_result(bad_schema_req, ok_res)
+    assert invalid_schema_res.validated is False
+    assert any(
+        "not a valid JSON Schema" in err for err in invalid_schema_res.validation_errors
+    )
+
+    # Non-string property key schema falls back cleanly to jsonschema.validate
+    # without conflating integer keys with string keys.
+    non_str_errors = model_roles_mod._check_schema_definition(
+        {1: 123},
+        {"type": "object", "properties": {1: {"type": "string"}}},
+    )
+    assert any("schema validation failed" in err for err in non_str_errors)
+
+
 def test_to_percept_envelope_confidence_always_within_unit_interval():
     for confidence in (0.0, 0.5, 1.0):
         percept = StructuredVisionPercept(confidence=confidence)
@@ -1061,7 +1170,9 @@ def test_package_b_files_are_pure_ascii(relative_path):
     raw_bytes = relative_path.read_bytes()
 
     non_ascii = [byte for byte in raw_bytes if byte > 0x7F]
-    assert not non_ascii, f"{relative_path} contains non-ASCII byte(s): {non_ascii[:10]}"
+    assert not non_ascii, (
+        f"{relative_path} contains non-ASCII byte(s): {non_ascii[:10]}"
+    )
 
     # Decoding under strict ascii is the authoritative check; the byte scan
     # above exists only to surface which bytes failed when this assertion

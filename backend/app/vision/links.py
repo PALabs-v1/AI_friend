@@ -28,6 +28,7 @@ class ScreenLink:
     """High-performance primary monitor capture."""
 
     def __init__(self):
+        self.last_frame_bgr: np.ndarray | None = None
         if mss is None or np is None:
             missing = "mss" if mss is None else "numpy"
             logger.warning(
@@ -61,6 +62,7 @@ class ScreenLink:
             new_height = int(height * scale)
             frame = cv2.resize(frame, (target_width, new_height))
 
+        self.last_frame_bgr = frame
         # 50% Quality JPEG for low-latency transport
         _, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 50])
         return buffer.tobytes()
@@ -89,6 +91,7 @@ class ScreenLink:
 
     def capture_frame(self) -> bytes | None:
         """Captures and returns a compressed JPEG frame of the screen."""
+        self.last_frame_bgr = None
         self._ensure_sct()
         if self.headless:
             return None
@@ -131,6 +134,7 @@ class CameraLink:
 
     def __init__(self):
         self.cap = None
+        self.last_frame_bgr: np.ndarray | None = None
         if cv2 is None:
             logger.warning(
                 "[Vision] cv2 dependency is missing. Camera capture disabled."
@@ -146,6 +150,7 @@ class CameraLink:
             new_height = int(height * scale)
             frame = cv2.resize(frame, (target_width, new_height))
 
+        self.last_frame_bgr = frame
         # 50% Quality JPEG for low-latency transport
         _, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 50])
         return buffer.tobytes()
@@ -163,6 +168,7 @@ class CameraLink:
 
     def capture_frame(self) -> bytes | None:
         """Captures and returns a compressed JPEG frame from the camera."""
+        self.last_frame_bgr = None
         try:
             self._ensure_cap()
             ret, frame = self.cap.read()

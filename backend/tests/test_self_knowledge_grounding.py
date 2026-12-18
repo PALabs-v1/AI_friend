@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.cognitive import action as action_module
 from app.cognitive.action import ActionService
 from app.state.conversation_store import ConversationHistoryStore
 from app.state.self_knowledge_store import SelfKnowledgeStore
@@ -602,3 +603,42 @@ class TestKnownTerms:
         """
         store = SelfKnowledgeStore(None, seed_terms={"Ada"})
         assert "ada" in store.known_terms
+
+
+class TestNonAsciiGrounding:
+    def test_self_claim_gaps_preserves_non_ascii_names_and_places(self, agent):
+        gaps = agent._self_claim_gaps("My friend Élodie lives in Zürich.", [], "")
+        assert set(gaps) == {"élodie", "zürich"}
+
+        # Grounded via current message / surfaced memory should pass cleanly.
+        ok, _ = agent._check_self_grounding(
+            "My friend José lives in Zürich.",
+            [{"content": "José moved to Zürich last year."}],
+            "",
+        )
+        assert ok is True
+
+    def test_user_memory_grounding_preserves_non_ascii_names(self, agent):
+        ok, _ = agent._check_user_memory_grounding(
+            "You told me José visited Zürich.",
+            [{"content": "José visited Zürich in summer."}],
+            "",
+        )
+        assert ok is True
+
+        ok_bad, _ = agent._check_user_memory_grounding(
+            "You told me José visited Zürich.",
+            [],
+            "",
+        )
+        assert ok_bad is False
+
+
+@pytest.mark.parametrize("name", ["O'Brien", "D'Souza", "Zoë", "O'Ñeill"])
+def test_a_name_with_an_apostrophe_or_accent_stays_one_word(name):
+    """A split name never matches the grounded one, so a true sentence reads as invented."""
+    said = f"do you know {name}?"
+    grounded = set(action_module._SELF_GROUNDING_WORD_RE.findall(said.lower()))
+    assert name.lower() in grounded
+    assert name.lower() in action_module._QUERY_WORD_RE.findall(said.lower())
+    assert name in action_module._SELF_SPECIFIC_RE.findall(f"my friend {name}")

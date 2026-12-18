@@ -3,6 +3,7 @@ import base64
 import logging
 import time
 from pathlib import Path
+from typing import Any
 
 from ..agents.base import BaseAgent, install_shutdown_signal_handlers
 from ..config import Config
@@ -287,10 +288,8 @@ class VisionAgent(BaseAgent):
                 start_time = time.time()
 
                 # 1. Capture frame
-                if self.source == "camera":
-                    frame = self.camera.capture_frame()
-                else:
-                    frame = self.screen.capture_frame()
+                link = self.camera if self.source == "camera" else self.screen
+                frame = link.capture_frame()
 
                 if frame:
                     if not self.can_capture:
@@ -299,32 +298,7 @@ class VisionAgent(BaseAgent):
                         self.can_capture = True
                     self._mark_capture_healthy()
 
-                    # 2. Base64 for the in-process appraisal and reflex below.
-                    frame_b64 = base64.b64encode(frame).decode("utf-8")
-
-                    # 3. Tell the mesh a frame was seen. The pixels stay here
-                    # (#296): the only subscriber (BrainAgent._on_vision_frame)
-                    # reads `source`, and a base64 JPEG per frame in the
-                    # file-backed AI_MESSAGES stream would crowd out chat
-                    # history under its size cap.
-                    await self.publish(
-                        Topics.VISION_FRAMES,
-                        {
-                            "source": self.source,
-                            "timestamp": time.time(),
-                        },
-                    )
-
-                    # 4. VLM Appraisal (rate-limited internally)
-                    if self.vlm_enabled and self.appraisal:
-                        await self._run_appraisal(frame_b64)
-
-                    # 4b. Facial reflex: deliberately not gated by
-                    # VISION_SUSPEND_DURING_TURN or the VLM interval; continuous
-                    # mid-turn sampling is preserved. Camera-only: screen captures
-                    # have no face to score, so they are skipped.
-                    if self._face_landmarker is not None and self.source == "camera":
-                        await self._run_facial_reflex(frame_b64)
+                    await self._process_frame(link, frame)
 
                 # 5. Throttling
                 elapsed = time.time() - start_time
@@ -335,7 +309,70 @@ class VisionAgent(BaseAgent):
                 logger.error(f"Vision capture error: {e}")
                 await asyncio.sleep(1)
 
-    def _calculate_user_distance(self, frame_b64: str) -> float:
+    def _local_views(self, link: Any, frame: bytes) -> tuple[Any, str]:
+        """(BGR array, base64) for this tick's local consumers, at most one decode."""
+        appraising = bool(self.vlm_enabled and self.appraisal)
+        reflex = self._face_landmarker is not None and self.source == "camera"
+        raw = getattr(link, "last_frame_bgr", None)
+        frame_bgr = raw if np is not None and isinstance(raw, np.ndarray) else None
+        missing = frame_bgr is None and (appraising or reflex)
+        if missing and cv2 is not None and np is not None:
+            decoded = cv2.imdecode(np.frombuffer(frame, np.uint8), cv2.IMREAD_COLOR)
+            if isinstance(decoded, np.ndarray):
+                frame_bgr = decoded
+        # Encoded whenever an appraisal could run: one can come due while the
+        # reflex is awaited, and it must not be handed an empty image.
+        frame_b64 = ""
+        if appraising or (reflex and frame_bgr is None):
+            frame_b64 = base64.b64encode(frame).decode("utf-8")
+        return frame_bgr, frame_b64
+
+    async def _process_frame(self, link: Any, frame: bytes) -> None:
+        frame_bgr, frame_b64 = self._local_views(link, frame)
+
+        # Tell the mesh a frame was seen. The pixels stay here (#296): the only
+        # subscriber (BrainAgent._on_vision_frame) reads `source`, and a base64
+        # JPEG per frame in the file-backed AI_MESSAGES stream would crowd out
+        # chat history under its size cap.
+        await self.publish(
+            Topics.VISION_FRAMES,
+            {
+                "source": self.source,
+                "timestamp": time.time(),
+            },
+        )
+
+        # Facial reflex first (camera only): runs on every tick without gating
+        # on turn-in-flight or VLM interval, and provides a landmark-derived
+        # user distance so appraisal skips the Haar cascade on the same frame.
+        precomputed_distance: float | None = None
+        if self._face_landmarker is not None and self.source == "camera":
+            maybe_dist = await self._run_facial_reflex(frame_b64, frame_bgr=frame_bgr)
+            if isinstance(maybe_dist, float):
+                precomputed_distance = maybe_dist
+
+        # VLM appraisal (rate-limited internally)
+        if self.vlm_enabled and self.appraisal:
+            await self._run_appraisal(
+                frame_b64,
+                frame_bgr=frame_bgr,
+                precomputed_distance=precomputed_distance,
+            )
+
+    def _distance_from_face_width(self, face_width_px: float, img_width: int) -> float:
+        """Pinhole camera distance estimate from detected face width in pixels."""
+        # Pinhole camera model: face_width_px = (FACE_WIDTH_M * focal_px) / distance_m.
+        # FOCAL_PX is calibrated for VISION_FOCAL_REFERENCE_WIDTH_PX (see config.py);
+        # scale it to the actual frame width in case this image wasn't resized down to
+        # that reference (e.g. a source narrower than the reference, which
+        # _compress_frame leaves alone).
+        focal_px = Config.VISION_FOCAL_PX * (
+            img_width / Config.VISION_FOCAL_REFERENCE_WIDTH_PX
+        )
+        d = (ASSUMED_FACE_WIDTH_M * focal_px) / face_width_px
+        return float(np.clip(d, MIN_DISTANCE_M, MAX_DISTANCE_M))
+
+    def _calculate_user_distance(self, frame_b64: str, frame_bgr: Any = None) -> float:
         if cv2 is None or np is None or self._face_cascade is None:
             logger.debug(
                 "OpenCV/NumPy or the face cascade is not available. Bypassing "
@@ -343,11 +380,14 @@ class VisionAgent(BaseAgent):
             )
             return 1.0
         try:
-            frame_bytes = base64.b64decode(frame_b64)
-            nparr = np.frombuffer(frame_bytes, np.uint8)
-            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            if img is None:
-                return 1.0
+            if frame_bgr is not None:
+                img = frame_bgr
+            else:
+                frame_bytes = base64.b64decode(frame_b64)
+                nparr = np.frombuffer(frame_bytes, np.uint8)
+                img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                if img is None:
+                    return 1.0
 
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
@@ -358,24 +398,19 @@ class VisionAgent(BaseAgent):
                 max_w = max(w for (x, y, w, h) in faces)
                 img_width = img.shape[1]
                 if max_w > 0 and img_width > 0:
-                    # Pinhole camera model: face_width_px = (FACE_WIDTH_M *
-                    # focal_px) / distance_m. FOCAL_PX is calibrated for
-                    # VISION_FOCAL_REFERENCE_WIDTH_PX (see config.py); scale
-                    # it to the actual frame width in case this image wasn't
-                    # resized down to that reference (e.g. a source narrower
-                    # than the reference, which _compress_frame leaves alone).
-                    focal_px = Config.VISION_FOCAL_PX * (
-                        img_width / Config.VISION_FOCAL_REFERENCE_WIDTH_PX
-                    )
-                    d = (ASSUMED_FACE_WIDTH_M * focal_px) / max_w
-                    return float(np.clip(d, MIN_DISTANCE_M, MAX_DISTANCE_M))
+                    return self._distance_from_face_width(max_w, img_width)
 
             return 1.0
         except Exception as e:
             logger.debug("Failed to calculate user distance: %s", e)
             return 1.0
 
-    async def _run_appraisal(self, frame_b64: str):
+    async def _run_appraisal(
+        self,
+        frame_b64: str,
+        frame_bgr: Any = None,
+        precomputed_distance: float | None = None,
+    ):
         """Run VLM appraisal if the interval has elapsed and publish the description."""
         if Config.VISION_SUSPEND_DURING_TURN and self._is_turn_in_flight():
             return
@@ -383,14 +418,25 @@ class VisionAgent(BaseAgent):
             return
 
         try:
-            description = await self.appraisal.appraise(frame_b64)
+            description = (
+                await self.appraisal.appraise(frame_b64, frame_bgr=frame_bgr)
+                if frame_bgr is not None
+                else await self.appraisal.appraise(frame_b64)
+            )
             if description:
-                # M3-P6: detectMultiScale is a blocking OpenCV call; keep it
-                # off the event loop the way the other three cv2/Qdrant call
-                # sites in this codebase already do.
-                user_distance = await asyncio.to_thread(
-                    self._calculate_user_distance, frame_b64
-                )
+                if precomputed_distance is not None:
+                    user_distance = precomputed_distance
+                elif frame_bgr is not None:
+                    # M3-P6: detectMultiScale is a blocking OpenCV call; keep it
+                    # off the event loop the way the other three cv2/Qdrant call
+                    # sites in this codebase already do.
+                    user_distance = await asyncio.to_thread(
+                        self._calculate_user_distance, frame_b64, frame_bgr
+                    )
+                else:
+                    user_distance = await asyncio.to_thread(
+                        self._calculate_user_distance, frame_b64
+                    )
                 msg = VisionDescription(
                     description=description,
                     source=self.source,
@@ -401,7 +447,9 @@ class VisionAgent(BaseAgent):
         except Exception as e:
             logger.error(f"[VisionAgent] VLM appraisal publish error: {e}")
 
-    async def _run_facial_reflex(self, frame_b64: str) -> None:
+    async def _run_facial_reflex(
+        self, frame_b64: str, frame_bgr: Any = None
+    ) -> float | None:
         """Bucket 13 (voice remediation Phase 3): decode the frame already
         captured this tick, score it against `reflex.py`'s three blendshape
         signals, and publish one `FacialReflexEvent` per onset.
@@ -424,21 +472,40 @@ class VisionAgent(BaseAgent):
         frame; checking once here avoids that repeated, pointless work.
         """
         if cv2 is None or mp is None:
-            return
+            return None
         try:
-            frame_bytes = base64.b64decode(frame_b64)
-            nparr = np.frombuffer(frame_bytes, np.uint8)
-            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            if img is None:
-                return
+            if frame_bgr is not None:
+                img = frame_bgr
+            else:
+                frame_bytes = base64.b64decode(frame_b64)
+                nparr = np.frombuffer(frame_bytes, np.uint8)
+                img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+                if img is None:
+                    return None
             rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
             # Blocking C++ call, same reasoning as detectMultiScale above --
             # keep it off the event loop.
             result = await asyncio.to_thread(self._face_landmarker.detect, mp_image)
+            distance: float | None = None
+            landmarks = getattr(result, "face_landmarks", None)
+            if landmarks is not None:
+                if landmarks and np is not None:
+                    xs = [lm.x for lm in landmarks[0]]
+                    img_width = img.shape[1]
+                    face_width_px = (max(xs) - min(xs)) * img_width if xs else 0.0
+                    if face_width_px > 0 and img_width > 0:
+                        distance = self._distance_from_face_width(
+                            face_width_px, img_width
+                        )
+                    else:
+                        distance = 1.0
+                else:
+                    distance = 1.0
+
             if not result.face_blendshapes:
-                return
+                return distance
 
             blendshapes = {
                 category.category_name: category.score
@@ -457,8 +524,10 @@ class VisionAgent(BaseAgent):
                     source=self.source,
                 )
                 await self.publish(Topics.VISION_FACIAL_REFLEX, event.model_dump())
+            return distance
         except Exception as e:
             logger.warning("[Vision] Facial reflex scoring failed: %s", e)
+            return None
 
     async def stop(self):
         await self._prepare_stop()

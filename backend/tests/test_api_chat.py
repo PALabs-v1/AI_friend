@@ -282,3 +282,41 @@ def test_chat_bridge_start_subscribes_to_chat_output_and_chat_input(monkeypatch)
         (Topics.CHAT_OUTPUT, "new"),
         (Topics.CHAT_INPUT, "new"),
     ]
+
+
+def test_on_chat_output_skips_validation_when_no_listeners(monkeypatch):
+    import asyncio
+
+    calls = 0
+    real_validate = ChatOutput.model_validate
+
+    def counting_validate(cls, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return real_validate(*args, **kwargs)
+
+    monkeypatch.setattr(ChatOutput, "model_validate", classmethod(counting_validate))
+    asyncio.run(chat_bridge._on_chat_output({"content": "hi", "turn_id": "t0"}))
+    assert calls == 0
+
+
+def test_forward_serializes_directly_without_model_dump_dict(client, monkeypatch):
+    import asyncio
+
+    dump_calls = 0
+    real_dump = ChatOutput.model_dump
+
+    def counting_dump(self, *args, **kwargs):
+        nonlocal dump_calls
+        dump_calls += 1
+        return real_dump(self, *args, **kwargs)
+
+    with client.websocket_connect(WS_PATH, headers=AUTH_HEADERS) as ws:
+        payload = ChatOutput(content="direct json", turn_id="t9").model_dump()
+        monkeypatch.setattr(ChatOutput, "model_dump", counting_dump)
+        asyncio.run(chat_bridge._on_chat_output(payload))
+        received = ws.receive_json()
+
+    assert received["content"] == "direct json"
+    assert received["turn_id"] == "t9"
+    assert dump_calls == 0

@@ -1404,7 +1404,10 @@ class BrainAgent(BaseAgent):
         intent through is a future enhancement, not a currently-broken path.
         """
         try:
-            from ..cognitive.expression import derive_speech_expression
+            from ..cognitive.expression import (
+                SpeechExpression,
+                derive_speech_expression,
+            )
         except ImportError:
             return None
         try:
@@ -1412,6 +1415,21 @@ class BrainAgent(BaseAgent):
         except Exception as e:
             logger.debug("SpeechExpression derivation skipped this chunk: %s", e)
             return None
+        if isinstance(expression, SpeechExpression):
+            return SpeechExpressionWire.model_construct(
+                _fields_set={
+                    "affect_label",
+                    "breath",
+                    "hesitation",
+                    "style",
+                    "trajectory",
+                },
+                affect_label=expression.affect_label,
+                breath=expression.breath,
+                hesitation=expression.hesitation,
+                style=expression.style,
+                trajectory=expression.trajectory,
+            )
         return SpeechExpressionWire.model_validate(expression.model_dump())
 
     async def _publish_final_chunk_payload(
