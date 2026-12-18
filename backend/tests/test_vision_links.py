@@ -3,6 +3,8 @@ import importlib
 import sys
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 import app.vision.links as links_module
 
 
@@ -106,6 +108,7 @@ def test_camera_link_releases_stale_handle_before_reopening():
 
 
 def test_camera_link_exposes_resized_bgr_frame_alongside_jpeg():
+    pytest.importorskip("cv2")  # CI's backend job has no OpenCV
     import numpy as np
 
     link = links_module.CameraLink()

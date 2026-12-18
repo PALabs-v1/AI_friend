@@ -945,6 +945,7 @@ class TestVisionAgentFacialReflex:
     async def test_capture_loop_reuses_bgr_frame_with_zero_decodes_and_skips_haar(
         self, mock_camera_cls, mock_screen_cls
     ):
+        pytest.importorskip("cv2")  # CI's backend job has no OpenCV
         import base64
         import io
         from types import SimpleNamespace
@@ -1032,6 +1033,7 @@ class TestVisionAgentFacialReflex:
     async def test_capture_loop_decodes_at_most_once_without_in_memory_bgr(
         self, mock_camera_cls, mock_screen_cls
     ):
+        pytest.importorskip("cv2")  # CI's backend job has no OpenCV
         import io
         from types import SimpleNamespace
 
