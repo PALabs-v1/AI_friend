@@ -13,6 +13,7 @@ properties it must uphold:
 """
 
 import asyncio
+import contextlib
 import time
 from collections import OrderedDict
 from unittest.mock import AsyncMock, MagicMock
@@ -27,6 +28,8 @@ def store():
     pool = MagicMock()
     pool.acquire = MagicMock()
     conn = AsyncMock()
+    # asyncpg's transaction() is a plain call returning a context manager.
+    conn.transaction = MagicMock(return_value=contextlib.nullcontext())
     pool.acquire.return_value.__aenter__.return_value = conn
     mock_graph = MagicMock()
     mock_graph.execute_query = AsyncMock(return_value=[])
