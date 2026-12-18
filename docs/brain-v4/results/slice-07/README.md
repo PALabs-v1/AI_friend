@@ -79,9 +79,27 @@ Variant A, tune split, 20 seeded turns per model, at `ed0e4246`, Ollama on an L4
 
 Raw replies are in the research data archive, folder `brain-v4-slice7-timing-colab-l4-2026-12-18`. The session was stopped afterwards (0.78 units used in the day, including two idle sessions stopped first).
 
+## Prompt check on a 200-turn sample (2026-12-18, D-114)
+
+`qwen2.5:14b`, variant A, on a Colab L4 at `1c013c3a`. 200 seeded turns (66 with a slot claim, 134 without) from tune seeds 2100-2111, outside the tournament panel (2000-2011). Same turns for both prompts. v2 adds one paragraph: an event that happened once gives no item, and favorite, usual, routine and hobby predicates need the message to say so. **A sample this size decides no floor.**
+
+| | v1 (in the repo) | v2 (not adopted) |
+|---|---|---|
+| Assertion recall (cluster 95%) | 0.83 (0.73 to 0.94) | 0.85 (0.78 to 0.93) |
+| Failed calls | 0 | 0 |
+| Claim turns: records matching a label | 69 of 75 | 69 of 73 |
+| No-claim turns that produced a record | 45 of 134 | 48 of 134 |
+| Label-matched share, design weighted | 0.10 | 0.10 |
+| Shuffled recall | 0.04 | 0.04 |
+
+- **The rule did not help.** Recall and the over-extraction rate are unchanged within noise, so v1 stays.
+- **The problem is turns that state nothing.** On turns that do state a fact, the model is mostly right (69 of 75). It also writes a record for one in three turns that state none: a meal eaten becomes a favorite, small talk becomes `likes`, an errand becomes a hobby. Each sampled no-claim turn stands for about 13, so these dominate precision.
+- **Precision would fail its 0.85 floor by a wide margin.** The label-matched share is only a lower bound (the audit adds true unlabelled records), but most unmatched records here are plainly not lasting facts.
+- Raw replies, the v2 prompt file and the job script are in the research data archive, folder `brain-v4-slice7-prompt-sample-colab-l4-2026-12-18`.
+
 ## What is not built
 
-- The scored runs: prompt work on the tune split, then the A/B tournament and the floors. The timing run is done (above). The harness still has no command for a scored model run.
+- The A/B tournament and the floors. The harness now has `score` (a seeded subsample, guarded). Prompt wording alone did not fix over-extraction (above); the verification pass (variant B) or a different gate is next.
 - The precision audit rating (100 records for Aniket, 30 for a second rater). The harness writes the rater file and combines labels; no one has rated.
 - Slice 8 beyond step 1 (D-112 built the read-side block): joining assertion ids to snippets before ranking, cache invalidation.
 - Anything in #231 beyond the approved plan: bitemporal `valid_at` and `known_at`, `person_id` audience slots. Those wait for #233, #235 and #252.
