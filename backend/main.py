@@ -52,15 +52,17 @@ class AIBackend:
         """Minimal initialization for signaling server with Provisioning Guard."""
         logger.info("Initializing AI Friend Signaling Backend...")
         if Config.ENVIRONMENT == "production":
-            # Not a refusal to boot: requests already fail closed without these,
-            # and not every installer generates the access key.
-            for name in (
-                "BACKEND_ACCESS_KEY",
-                "LIVEKIT_API_KEY",
-                "LIVEKIT_API_SECRET",
-            ):
-                if not getattr(Config, name):
-                    logger.error("%s is not set; requests that need it will fail", name)
+            # #162/#309: a signaling server missing one of these answers every
+            # request with an error while its health check stays green.
+            required = ["LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"]
+            if not Config.TRUST_LOOPBACK_CLIENTS:
+                required.append("BACKEND_ACCESS_KEY")
+            missing = [name for name in required if not getattr(Config, name)]
+            if missing:
+                raise RuntimeError(
+                    f"ENVIRONMENT=production needs {', '.join(missing)}. Run "
+                    "start.sh or start.ps1, or set them in .env."
+                )
 
         # 1. Provisioning Guard (Local Model Verification)
         try:

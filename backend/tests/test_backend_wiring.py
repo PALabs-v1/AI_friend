@@ -65,19 +65,50 @@ def test_production_refuses_a_placeholder_access_key():
         AppSettings(ENVIRONMENT="production", BACKEND_ACCESS_KEY="your_api_key_here")
 
 
-@pytest.mark.asyncio
-async def test_production_boot_names_each_missing_secret(monkeypatch, caplog):
-    for name, value in (
-        ("ENVIRONMENT", "production"),
-        ("BACKEND_ACCESS_KEY", None),
-        ("LIVEKIT_API_KEY", ""),
-        ("LIVEKIT_API_SECRET", "s"),
-    ):
+def _signaling(monkeypatch, **settings):
+    for name, value in settings.items():
         monkeypatch.setattr(config_module.config_instance, name, value)
     monkeypatch.setattr(main, "ensure_models_provisioned", lambda: None)
     backend = main.AIBackend()
     monkeypatch.setattr(backend, "connect_mesh", AsyncMock(return_value=True))
-    with caplog.at_level(logging.ERROR, logger="ai_friend_backend"):
+    return backend
+
+
+@pytest.mark.asyncio
+async def test_production_boot_refuses_and_names_every_missing_secret(monkeypatch):
+    backend = _signaling(
+        monkeypatch,
+        ENVIRONMENT="production",
+        TRUST_LOOPBACK_CLIENTS=False,
+        BACKEND_ACCESS_KEY=None,
+        LIVEKIT_API_KEY="",
+        LIVEKIT_API_SECRET="s",
+    )
+    with pytest.raises(RuntimeError) as refused:
         await backend.initialize()
-    named = [r.message.split()[0] for r in caplog.records if "is not set" in r.message]
-    assert named == ["BACKEND_ACCESS_KEY", "LIVEKIT_API_KEY"]
+    assert "needs LIVEKIT_API_KEY, BACKEND_ACCESS_KEY." in str(refused.value)
+    backend.connect_mesh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "settings",
+    [
+        # Same-machine clients need no key, so this deployment does serve.
+        {"ENVIRONMENT": "production", "TRUST_LOOPBACK_CLIENTS": True},
+        {"ENVIRONMENT": "development", "TRUST_LOOPBACK_CLIENTS": False},
+    ],
+    ids=["loopback-trusted", "not-production"],
+)
+async def test_boot_without_an_access_key_where_requests_can_still_work(
+    monkeypatch, settings
+):
+    backend = _signaling(
+        monkeypatch,
+        BACKEND_ACCESS_KEY=None,
+        LIVEKIT_API_KEY="k",
+        LIVEKIT_API_SECRET="s",
+        **settings,
+    )
+    await backend.initialize()
+    backend.connect_mesh.assert_awaited_once()
