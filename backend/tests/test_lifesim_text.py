@@ -142,6 +142,8 @@ def test_ten_year_render_and_probes_fit_budget():
     and untraced. `sys.gettrace()` reliably reports coverage's CTracer
     (verified against a real `--cov` run) when tracing is active, so the
     budget scales to match instead of being fooled by test-runner overhead.
+    The traced budget is 450s: unchanged code took 131s to 292s across
+    seven CI runs, so a tighter limit measures the runner, not the build.
     """
     coverage_active = sys.gettrace() is not None
     t0 = time.perf_counter()
@@ -150,7 +152,7 @@ def test_ten_year_render_and_probes_fit_budget():
     assert len(turns) > 10_000
     assert len(turns) == len(_annotations)
     assert len(question_rows) == len(answers)
-    budget = 240 if coverage_active else 30
+    budget = 450 if coverage_active else 30
     assert elapsed < budget, f"{elapsed:.1f}s exceeded the {budget}s budget"
 
 
