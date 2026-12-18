@@ -15,6 +15,10 @@ no second worker for counts to desync across.
 import time
 from collections import defaultdict
 
+from fastapi import HTTPException, Request
+
+from .config import Config
+
 
 class FixedWindowRateLimiter:
     def __init__(self, max_requests: int, window_seconds: float):
@@ -57,3 +61,16 @@ class FixedWindowRateLimiter:
         ]
         for key in stale_keys:
             del self._windows[key]
+
+
+heavy_limiter = FixedWindowRateLimiter(
+    max_requests=Config.HEAVY_RATE_LIMIT_MAX_REQUESTS,
+    window_seconds=Config.HEAVY_RATE_LIMIT_WINDOW_SECONDS,
+)
+
+
+async def require_heavy_rate_limit(request: Request) -> None:
+    """Route dependency: one budget per client address and path."""
+    host = request.client.host if request.client else "unknown"
+    if not heavy_limiter.allow(f"{host} {request.url.path}"):
+        raise HTTPException(status_code=429, detail="Too many requests")

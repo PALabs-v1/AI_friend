@@ -30,12 +30,17 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ..agents.base import BaseAgent
 from ..contracts import ChatInput, ChatOutput, Topics
+from ..rate_limit import FixedWindowRateLimiter
 from ..session_tickets import websocket_tickets
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 CHAT_LISTENER_QUEUE_SIZE = 128
+# One typed message is one model turn. Both caps are far above what a person
+# types; keyed by client address, so reconnecting does not reset them.
+MAX_CHAT_CHARS = 8_000
+chat_limiter = FixedWindowRateLimiter(max_requests=20, window_seconds=10.0)
 
 
 class ChatBridge(BaseAgent):
@@ -145,8 +150,16 @@ async def chat_websocket(websocket: WebSocket) -> None:
     try:
         while True:
             text = (await websocket.receive_text()).strip()
-            if text:
-                await bridge.send(text)
+            if not text:
+                continue
+            if len(text) > MAX_CHAT_CHARS:
+                await websocket.close(code=1009, reason="Message too long")
+                break
+            host = websocket.client.host if websocket.client else "unknown"
+            if not chat_limiter.allow(host):
+                await websocket.close(code=1008, reason="Too many messages")
+                break
+            await bridge.send(text)
     except WebSocketDisconnect:
         pass
     finally:

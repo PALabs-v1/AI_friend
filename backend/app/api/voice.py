@@ -16,7 +16,7 @@ from pathlib import Path
 
 import soundfile as sf
 from dotenv import set_key
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from scripts.audio.record_voice import (
@@ -27,6 +27,7 @@ from scripts.audio.record_voice import (
     validate_clip,
 )
 
+from ..rate_limit import require_heavy_rate_limit
 from .uploads import spool_upload
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
@@ -83,7 +84,11 @@ async def _read_wav(upload: UploadFile) -> tuple:
     return audio, samplerate, temp_path
 
 
-@router.post("/validate", response_model=ValidateResponse)
+@router.post(
+    "/validate",
+    response_model=ValidateResponse,
+    dependencies=[Depends(require_heavy_rate_limit)],
+)
 async def validate_voice_endpoint(file: UploadFile = File(...)):
     """Runs the same checks `record_voice.py::validate_clip` runs on a live
     recording, plus a best-effort transcription -- nothing is saved yet."""
@@ -104,7 +109,7 @@ async def validate_voice_endpoint(file: UploadFile = File(...)):
         temp_path.unlink(missing_ok=True)
 
 
-@router.post("/commit")
+@router.post("/commit", dependencies=[Depends(require_heavy_rate_limit)])
 async def commit_voice_endpoint(
     file: UploadFile = File(...),
     transcript: str = Form(..., max_length=10_000),

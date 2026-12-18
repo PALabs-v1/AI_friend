@@ -670,3 +670,13 @@ def pytest_sessionfinish(session, exitstatus):
         return
 
     os._exit(exitstatus)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """The route limiters are process-wide; one test's calls are not another's."""
+    from app.api.chat import chat_limiter
+    from app.rate_limit import heavy_limiter
+
+    heavy_limiter._windows.clear()
+    chat_limiter._windows.clear()

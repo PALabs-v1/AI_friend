@@ -54,7 +54,8 @@ class AIBackend:
 
         # 1. Provisioning Guard (Local Model Verification)
         try:
-            ensure_models_provisioned()
+            # Downloads and hashes hundreds of MB: not on the event loop.
+            await asyncio.to_thread(ensure_models_provisioned)
             logger.info("✅ Core models verified and locked.")
         except Exception as e:
             logger.error(f"❌ Provisioning Guard Failure: {e}")

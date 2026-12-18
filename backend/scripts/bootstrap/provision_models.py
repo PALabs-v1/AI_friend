@@ -4,7 +4,7 @@ import shutil
 import tarfile
 from pathlib import Path
 
-import requests
+import httpx
 
 # SenseVoiceSmall (sherpa-onnx build): the acoustic emotion/event model serving the
 # stt-agent's fast path. The Rust agent loads it from models/sensevoice and falls
@@ -115,10 +115,13 @@ def _provision_model(config, target_path: Path):
             config["name"],
             config["expected_sha256"][:8],
         )
-        response = requests.get(config["url"], stream=True, timeout=300)
-        response.raise_for_status()
-        with open(temp_download, "wb") as f:
-            f.writelines(response.iter_content(chunk_size=1 << 16))
+        # The release URL redirects to a CDN; httpx does not follow by default.
+        with httpx.stream(
+            "GET", config["url"], follow_redirects=True, timeout=300
+        ) as response:
+            response.raise_for_status()
+            with open(temp_download, "wb") as f:
+                f.writelines(response.iter_bytes(chunk_size=1 << 16))
 
         logger.info("📦 Extracting model weights...")
         with tarfile.open(temp_download, "r:bz2") as tar:

@@ -123,6 +123,11 @@ class AppSettings(BaseSettings):
     # often, since a valid key doesn't imply unlimited LiveKit room creation.
     TOKEN_RATE_LIMIT_MAX_REQUESTS: int = 60
     TOKEN_RATE_LIMIT_WINDOW_SECONDS: float = 60.0
+    # Routes that call a model, move a whole database or read memory, capped per
+    # client and route. The browser reaches HTTP through the Next.js server, so
+    # behind it this is one shared budget per route.
+    HEAVY_RATE_LIMIT_MAX_REQUESTS: int = 30
+    HEAVY_RATE_LIMIT_WINDOW_SECONDS: float = 60.0
     LAN_CORS_ORIGIN_REGEX: str = (
         r"^https?://("
         r"localhost|"
@@ -547,12 +552,14 @@ class AppSettings(BaseSettings):
         "CORTISOL_PHASIC_HALFLIFE_S",
         "ADRENALINE_PHASIC_HALFLIFE_S",
         "TOKEN_RATE_LIMIT_WINDOW_SECONDS",
+        "HEAVY_RATE_LIMIT_WINDOW_SECONDS",
         "LLM_STREAM_MAX_SECONDS",
     )
     _NON_NEGATIVE_FLOAT_FIELDS = ("ACTR_DECAY_RATE",)
     _POSITIVE_INT_FIELDS = (
         "SYSTEM_TICK_INTERVAL",
         "TOKEN_RATE_LIMIT_MAX_REQUESTS",
+        "HEAVY_RATE_LIMIT_MAX_REQUESTS",
         "TRANSPORT_AUDIO_QUEUE_SIZE",
         "MEMORY_CANDIDATE_POOL",
         "MEMORY_SQLITE_SCAN_LIMIT",

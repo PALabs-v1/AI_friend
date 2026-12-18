@@ -9,17 +9,22 @@ its own short-lived connection per request, the same pattern
 management to `main.py` for a single read endpoint.
 """
 
+import logging
+
 import asyncpg
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..config import Config
+from ..rate_limit import require_heavy_rate_limit
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/memory", tags=["memory"])
 
 _ALLOWED_SORT_COLUMNS = ("created_at", "importance_score", "last_recalled_at")
 
 
-@router.get("/recent")
+@router.get("/recent", dependencies=[Depends(require_heavy_rate_limit)])
 async def list_recent_memories(
     limit: int = Query(default=20, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -34,30 +39,30 @@ async def list_recent_memories(
     if not dsn:
         raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
 
+    # A refused login or a missing table is as unavailable as a dead socket, and
+    # the driver's message can name hosts and users: log it, do not return it.
     try:
         conn = await asyncpg.connect(dsn)
-    except OSError as exc:
-        raise HTTPException(
-            status_code=503, detail=f"Could not reach the database: {exc}"
-        ) from exc
-
-    try:
-        rows = await conn.fetch(
-            """
-            SELECT id, content, importance_score, emotional_weight, valence,
-                   recall_count, last_recalled_at, created_at, wing, modality
-            FROM memories
-            ORDER BY """
-            f"{sort_by}"  # nosec B608 - sort_by is checked against _ALLOWED_SORT_COLUMNS above
-            """ DESC NULLS LAST
-            LIMIT $1 OFFSET $2
-            """,
-            limit,
-            offset,
-        )
-        total = await conn.fetchval("SELECT COUNT(*) FROM memories")
-    finally:
-        await conn.close()
+        try:
+            rows = await conn.fetch(
+                """
+                SELECT id, content, importance_score, emotional_weight, valence,
+                       recall_count, last_recalled_at, created_at, wing, modality
+                FROM memories
+                ORDER BY """
+                f"{sort_by}"  # nosec B608 - sort_by is checked against _ALLOWED_SORT_COLUMNS above
+                """ DESC NULLS LAST
+                LIMIT $1 OFFSET $2
+                """,
+                limit,
+                offset,
+            )
+            total = await conn.fetchval("SELECT COUNT(*) FROM memories")
+        finally:
+            await conn.close()
+    except Exception as exc:
+        logger.warning("memory browse failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
 
     return {
         "total": total,

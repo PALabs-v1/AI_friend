@@ -20,7 +20,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ..config import Config
@@ -35,6 +35,7 @@ from ..persona.profile import (
     value_screen_enabled,
 )
 from ..persona.wizard import serialize_persona_toml
+from ..rate_limit import require_heavy_rate_limit
 
 router = APIRouter(prefix="/api/persona", tags=["persona"])
 
@@ -169,7 +170,7 @@ async def live_persona_endpoint():
         await store.close()
 
 
-@router.post("/compile")
+@router.post("/compile", dependencies=[Depends(require_heavy_rate_limit)])
 async def compile_persona_endpoint(body: CompileRequest):
     """Prose -> a previewable, validated `PersonaProfile`. Nothing is written."""
     if not body.description.strip():
@@ -188,7 +189,7 @@ async def compile_persona_endpoint(body: CompileRequest):
     return _compiled_persona_payload(compiled)
 
 
-@router.post("/dry-run-chat")
+@router.post("/dry-run-chat", dependencies=[Depends(require_heavy_rate_limit)])
 async def dry_run_chat_endpoint(body: DryRunChatRequest):
     """One line of conversation in a compiled (not yet saved) persona's
     voice -- no memory, no affect, no mesh, matching
@@ -215,7 +216,7 @@ async def dry_run_chat_endpoint(body: DryRunChatRequest):
     return {"reply": reply}
 
 
-@router.post("/commit")
+@router.post("/commit", dependencies=[Depends(require_heavy_rate_limit)])
 async def commit_persona_endpoint(body: CommitRequest):
     """Validates, then writes `personal/persona.toml` / `biography.md` and
     points `.env` at them -- the one-way door `authoring.py` consumes on the

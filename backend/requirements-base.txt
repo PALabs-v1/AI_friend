@@ -18,15 +18,9 @@ jaraco.context>=6.1.2,<7.0.0
 wheel>=0.47.0,<1.0.0
 nats-py>=2.14.0,<3.0.0
 neo4j>=6.2.0,<7.0.0
-# P3-3 (M1-A4): scripts/bootstrap/provision_models.py (imported by main.py's
-# Provisioning Guard, so this is a real runtime dependency of the signaling
-# service, not just a dev script) uses `requests` for its streamed tar.bz2
-# download -- it was never declared here, only ever working by riding along
-# as some other package's transitive dependency. Confirmed missing live:
-# ModuleNotFoundError the first time main.py actually ran under the `slim`
-# Docker target, which has no such transitive pull.
+# Also the download in scripts/bootstrap/provision_models.py, which main.py
+# imports, so the signaling image needs it.
 httpx>=0.28.1,<1.0.0
-requests>=2.34.2,<3.0.0
 livekit-api>=1.1.0,<2.0.0
 livekit>=1.1.8,<2.0.0
 python-json-logger>=4.1.0,<5.0.0

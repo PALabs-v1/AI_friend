@@ -13,19 +13,28 @@ admin operation; would need revisiting before this became a hosted feature
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 
 from scripts.export_friend import export_friend
 from scripts.import_friend import import_friend
 
+from ..rate_limit import require_heavy_rate_limit
 from .uploads import spool_upload
 
 router = APIRouter(prefix="/api/friend", tags=["friend-data"])
 MAX_IMPORT_ARCHIVE_BYTES = 100 * 1024 * 1024
 
 
-@router.post("/export")
+@router.post("/export", dependencies=[Depends(require_heavy_rate_limit)])
 async def export_friend_endpoint(
     background_tasks: BackgroundTasks, skip_neo4j: bool = False
 ):
@@ -51,7 +60,7 @@ async def export_friend_endpoint(
     )
 
 
-@router.post("/import")
+@router.post("/import", dependencies=[Depends(require_heavy_rate_limit)])
 async def import_friend_endpoint(
     file: UploadFile = File(...),
     force: bool = Form(default=False),
