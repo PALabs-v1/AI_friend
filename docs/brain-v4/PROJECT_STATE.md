@@ -6,7 +6,7 @@
 cycle: brain-v4-design
 current_phase: 04          # approved V4 slice plan; resumed 2026-12-01 (D-075)
 status: awaiting-decision # not-started | in-progress | blocked | awaiting-decision | complete
-blocked_on: Aniket's choice of how to stop slice 7 over-extraction (qwen2.5:14b writes a record on 45 of 134 no-fact turns; a prompt rule did not help), then the tournament; target architecture locked in D-107. D-106 retired.
+blocked_on: slice 7 over-extraction is open (45 of 134 no-fact turns got a record; a prompt rule did not help; the variant B comparison, D-115, was stopped before any result). Model runs wait for a new go-ahead; model-free work on the audit bugs (#307-#316) continues.
 branch: main                       # direct pushes, D-016
 base: origin/main                  # direct pushes
 last_updated: 2026-12-15

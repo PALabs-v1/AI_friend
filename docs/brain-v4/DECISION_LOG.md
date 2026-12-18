@@ -943,3 +943,10 @@ Built `LLMBeliefExtractor` (variants A and B), the lifesim gold counter, an orac
 **Status:** RESOLVED (2026-12-18, Aniket, question dialog: "L4, 24 GB", "qwen2.5:14b, qwen2.5:3b", "Stop both, then L4") · **Blocking:** the tune tournament, until the timing is read
 
 The home GPU computer was busy or unreachable after the 2026-12-15 go-ahead, so the slice 7 runs use a Colab L4 session (compute units from Aniket's Pro plan). The data is the synthetic lifesim panel and the public repository only. First run: the 20-turn timing check, variant A, once per model, nothing scored against gold. `qwen2.5:3b` is what the deployment `.env` uses elsewhere; `qwen2.5:14b` asks whether a stronger model clears the floors. The session is stopped when the work ends. This does not approve the tournament or a floor run.
+
+## D-115: Variant B on the 200-turn sample, with the verifier as written and with a lasting-fact check
+**Status:** RESOLVED (2026-12-18, Aniket, question dialog: "B, both checks") · **Blocking:** the tune tournament, until over-extraction is under control
+
+A prompt rule did not stop `qwen2.5:14b` writing facts from turns that state none (D-114 sample). Same 200 tune turns, one Colab L4 session: the single call, variant B as preregistered, and variant B with the verifier also asked for a lasting fact. Extraction replies are shared across the three, so only the check differs. The lasting-fact wording was written after reading this sample's errors, so a gain here must be confirmed on turns it was not written from. No floor is decided and the tournament is not approved.
+
+**Stopped (2026-12-18, Aniket: "stop the colab work").** The job was stopped during its first arm, so there is no result for any arm. Under half a compute unit was used. The session is terminated. Running it again needs a new go-ahead.
