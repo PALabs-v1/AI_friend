@@ -150,6 +150,8 @@ class ClaudeCodeClient:
     ) -> str:
         self._log_ignored_options(options_override)
         trace_role("claude_code", role, model or self.model)
+        if getattr(Config, "MOCK_LLM_TEXT", False):
+            return "I am glad we are chatting, my friend. What should we work on next?"
         process = None
         deadline = self._deadline()
         try:
@@ -192,6 +194,10 @@ class ClaudeCodeClient:
     ) -> AsyncGenerator[str, None]:
         self._log_ignored_options(options_override)
         trace_role("claude_code", role, model or self.model)
+        if getattr(Config, "MOCK_LLM_TEXT", False):
+            # No real call in mock mode, the same promise the other clients make.
+            yield "I'm thinking about our conversation, my friend."
+            return
         process = None
         writer: asyncio.Task | None = None
         deadline = self._deadline()

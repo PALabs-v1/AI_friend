@@ -198,6 +198,7 @@ def _snapshot_sqlite(src_path: str, dest_path: Path) -> bool:
 
 def _export_identity_and_state(out_dir: Path) -> dict[str, bool]:
     from app.cognitive.identity import _DEFAULT_IDENTITY_STATE_DIR
+    from app.state.runtime_paths import runtime_state_db
 
     identity_base = (
         getattr(Config, "IDENTITY_BASE_PATH", None) or _DEFAULT_IDENTITY_STATE_DIR
@@ -227,7 +228,9 @@ def _export_identity_and_state(out_dir: Path) -> dict[str, bool]:
             identity_core_db_path,
         )
 
-    state_cache_path = getattr(Config, "STATE_CACHE_DB_PATH", None) or "state_cache.db"
+    state_cache_path = getattr(Config, "STATE_CACHE_DB_PATH", None) or runtime_state_db(
+        "state_cache.db"
+    )
     present["state_cache.db"] = _snapshot_sqlite(
         state_cache_path, out_dir / "state_cache.db"
     )
@@ -235,6 +238,12 @@ def _export_identity_and_state(out_dir: Path) -> dict[str, bool]:
         logger.warning("  state_cache.db: not found at %s, skipping", state_cache_path)
 
     return present
+
+
+def _archive(staging: Path, out_path: Path) -> None:
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(out_path, "w:gz") as tar:
+        tar.add(staging, arcname="friend_export")
 
 
 async def export_friend(out_path: Path, *, skip_neo4j: bool = False) -> None:
@@ -258,15 +267,13 @@ async def export_friend(out_path: Path, *, skip_neo4j: bool = False) -> None:
             logger.info("Skipping Neo4j (--skip-neo4j).")
 
         logger.info("Exporting identity state and durable affect state...")
-        state_present = _export_identity_and_state(staging)
+        state_present = await asyncio.to_thread(_export_identity_and_state, staging)
 
         manifest = _build_manifest(pg_counts, neo4j_counts, state_present)
         (staging / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
-        out_path.parent.mkdir(parents=True, exist_ok=True)
         logger.info("Archiving to %s...", out_path)
-        with tarfile.open(out_path, "w:gz") as tar:
-            tar.add(staging, arcname="friend_export")
+        await asyncio.to_thread(_archive, staging, out_path)
 
     logger.info("Done: %s", out_path)
 

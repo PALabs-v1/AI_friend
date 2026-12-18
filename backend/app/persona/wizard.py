@@ -53,6 +53,7 @@ _TOML_FIELD_ORDER = [
     "mood_decay_rate",
     "dopamine_halflife_s",
     "cortisol_halflife_s",
+    "adrenaline_halflife_s",
     "relationship",
     "initial_trust",
     "initial_attachment",

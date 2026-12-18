@@ -14,6 +14,7 @@ commit could write something the person never actually previewed. What they
 approved is what gets saved.
 """
 
+import asyncio
 import dataclasses
 import os
 import tempfile
@@ -28,7 +29,11 @@ from ..llm.errors import ModelError
 from ..llm.model_roles import ModelRole
 from ..persona.authoring import IMMUTABLE_CORE
 from ..persona.compiler import PersonaCompilationError, compile_persona
-from ..persona.profile import PersonaProfile
+from ..persona.profile import (
+    PersonaProfile,
+    reject_by_value_screen,
+    value_screen_enabled,
+)
 from ..persona.wizard import serialize_persona_toml
 
 router = APIRouter(prefix="/api/persona", tags=["persona"])
@@ -64,6 +69,34 @@ BIOGRAPHY_PATH = _configured_path(
     "BIOGRAPHY_PATH", REPO_ROOT / "personal" / "biography.md"
 )
 ENV_PATH = Path(os.environ.get("AI_FRIEND_ENV_PATH", str(REPO_ROOT / ".env")))
+
+
+def _shown(path: Path) -> str:
+    """Repo-relative inside the repo (what `.env` has always held), else absolute."""
+    if path.is_relative_to(REPO_ROOT):
+        return str(path.relative_to(REPO_ROOT))
+    return str(path)
+
+
+def _screen_authored_values(profile: PersonaProfile) -> None:
+    """Refuse a commit the value screen would refuse later (D-062 fields)."""
+    if not value_screen_enabled():
+        return
+    values = [("adaptive_traits", trait) for trait in profile.adaptive_traits]
+    values.append(("relationship", profile.relationship))
+    if description := profile.speaking_style.get("description"):
+        values.append(("speaking_style", description))
+    blocked = sorted(
+        {field for field, value in values if reject_by_value_screen(field, value)}
+    )
+    if blocked:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "message": "The value screen refused this persona; nothing was saved.",
+                "fields": blocked,
+            },
+        )
 
 
 class CompileRequest(BaseModel):
@@ -196,12 +229,13 @@ async def commit_persona_endpoint(body: CommitRequest):
         raise HTTPException(
             status_code=409,
             detail=(
-                f"{PERSONA_PATH.relative_to(REPO_ROOT)} already exists -- this "
+                f"{_shown(PERSONA_PATH)} already exists -- this "
                 "looks like a friend you already have. Pass force=true to "
                 "overwrite (cannot be undone)."
             ),
         )
 
+    _screen_authored_values(body.profile)
     toml_text = serialize_persona_toml(body.profile)
 
     with tempfile.NamedTemporaryFile(
@@ -224,17 +258,20 @@ async def commit_persona_endpoint(body: CommitRequest):
 
         PERSONA_PATH.parent.mkdir(parents=True, exist_ok=True)
         PERSONA_PATH.write_text(toml_text, encoding="utf-8")
+        BIOGRAPHY_PATH.parent.mkdir(parents=True, exist_ok=True)
         BIOGRAPHY_PATH.write_text(body.biography_markdown, encoding="utf-8")
     finally:
         temp_path.unlink(missing_ok=True)
 
-    set_key(
-        str(ENV_PATH), "PERSONA_PROFILE_PATH", str(PERSONA_PATH.relative_to(REPO_ROOT))
+    await asyncio.to_thread(
+        set_key, str(ENV_PATH), "PERSONA_PROFILE_PATH", _shown(PERSONA_PATH)
     )
-    set_key(str(ENV_PATH), "BIOGRAPHY_PATH", str(BIOGRAPHY_PATH.relative_to(REPO_ROOT)))
+    await asyncio.to_thread(
+        set_key, str(ENV_PATH), "BIOGRAPHY_PATH", _shown(BIOGRAPHY_PATH)
+    )
 
     return {
         "status": "saved",
-        "persona_path": str(PERSONA_PATH.relative_to(REPO_ROOT)),
-        "biography_path": str(BIOGRAPHY_PATH.relative_to(REPO_ROOT)),
+        "persona_path": _shown(PERSONA_PATH),
+        "biography_path": _shown(BIOGRAPHY_PATH),
     }

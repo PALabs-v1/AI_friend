@@ -283,6 +283,7 @@ def _import_identity_and_state(staging: Path, *, force: bool) -> dict[str, bool]
     import shutil
 
     from app.cognitive.identity import _DEFAULT_IDENTITY_STATE_DIR
+    from app.state.runtime_paths import runtime_state_db
 
     identity_base = (
         getattr(Config, "IDENTITY_BASE_PATH", None) or _DEFAULT_IDENTITY_STATE_DIR
@@ -327,7 +328,10 @@ def _import_identity_and_state(staging: Path, *, force: bool) -> dict[str, bool]
         written["identity_core.db"] = False
 
     state_cache_src = staging / "state_cache.db"
-    state_cache_dest = getattr(Config, "STATE_CACHE_DB_PATH", None) or "state_cache.db"
+    # The same resolver the running agent uses, so a restore lands where it reads.
+    state_cache_dest = getattr(Config, "STATE_CACHE_DB_PATH", None) or runtime_state_db(
+        "state_cache.db"
+    )
     if state_cache_src.exists():
         if os.path.exists(state_cache_dest) and not force:
             logger.warning(
@@ -342,6 +346,26 @@ def _import_identity_and_state(staging: Path, *, force: bool) -> dict[str, bool]
         written["state_cache.db"] = False
 
     return written
+
+
+# A friend export is a handful of JSONL and SQLite files. The HTTP cap bounds the
+# compressed upload only, and gzip can expand a small file a thousandfold.
+MAX_ARCHIVE_MEMBERS = 10_000
+MAX_UNPACKED_BYTES = 2 * 1024**3
+
+
+def _extract_archive(archive_path: Path, dest: str) -> None:
+    """Check the declared member sizes, then unpack. Nothing is written first."""
+    with tarfile.open(archive_path, "r:gz") as tar:
+        total = 0
+        for count, member in enumerate(tar, 1):
+            total += member.size
+            if count > MAX_ARCHIVE_MEMBERS or total > MAX_UNPACKED_BYTES:
+                raise ValueError(
+                    "Archive unpacks to more than a friend export can hold; "
+                    "refusing to extract it."
+                )
+        tar.extractall(dest, filter="data")
 
 
 async def import_friend(
@@ -360,8 +384,7 @@ async def import_friend(
 
     with tempfile.TemporaryDirectory(prefix="friend_import_") as tmp:
         logger.info("Extracting %s...", archive_path)
-        with tarfile.open(archive_path, "r:gz") as tar:
-            tar.extractall(tmp, filter="data")
+        await asyncio.to_thread(_extract_archive, archive_path, tmp)
         staging = Path(tmp) / "friend_export"
 
         manifest_path = staging / "manifest.json"
@@ -385,7 +408,9 @@ async def import_friend(
             logger.info("Skipping Neo4j (--skip-neo4j).")
 
         logger.info("Importing identity state and durable affect state...")
-        state_written = _import_identity_and_state(staging, force=force)
+        state_written = await asyncio.to_thread(
+            _import_identity_and_state, staging, force=force
+        )
 
     logger.info("Done. Postgres rows imported: %s", pg_counts)
     skipped = [name for name, ok in state_written.items() if not ok]

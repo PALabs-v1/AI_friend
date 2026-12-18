@@ -177,13 +177,10 @@ def _seed_identity_dir(identity_dir: Path) -> None:
     _make_sqlite_db(identity_dir / "identity_core.db", "core-value")
 
 
-# `Config.STATE_CACHE_DB_PATH` is not a declared field -- both scripts read it
-# via `getattr(Config, "STATE_CACHE_DB_PATH", None) or "state_cache.db"`,
-# exactly like the source code they mirror (`state/agent_state.py`'s own
-# `db_path="state_cache.db"` default). A relative path resolves from the
-# process's cwd, so these tests control it with `monkeypatch.chdir` rather
-# than trying to set a Config field that doesn't exist (pydantic-settings
-# rejects `setattr` on an undeclared field outright).
+# `Config.STATE_CACHE_DB_PATH` is not a declared field, so both scripts fall back
+# to `runtime_state_db`, the resolver the agent uses: `IDENTITY_BASE_PATH` when
+# set, else the working directory. A legacy file in the working directory is
+# migrated into the deployment directory, as it is at agent startup.
 
 
 def test_export_identity_and_state_reports_present_files(tmp_path, monkeypatch):
@@ -255,7 +252,8 @@ def test_import_identity_and_state_writes_when_destination_is_absent(
 
     assert all(written.values())
     assert (dest_identity_dir / "personality.json").exists()
-    assert (dest_cwd / "state_cache.db").exists()
+    assert (dest_identity_dir / "state_cache.db").exists()
+    assert not (dest_cwd / "state_cache.db").exists()
 
 
 def test_import_identity_and_state_refuses_to_overwrite_without_force(

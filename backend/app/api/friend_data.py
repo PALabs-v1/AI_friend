@@ -19,6 +19,8 @@ from fastapi.responses import FileResponse
 from scripts.export_friend import export_friend
 from scripts.import_friend import import_friend
 
+from .uploads import spool_upload
+
 router = APIRouter(prefix="/api/friend", tags=["friend-data"])
 MAX_IMPORT_ARCHIVE_BYTES = 100 * 1024 * 1024
 
@@ -35,6 +37,9 @@ async def export_friend_endpoint(
     except Exception as exc:
         out_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Export failed: {exc}") from exc
+    except BaseException:  # the client went away: nobody will stream the file
+        out_path.unlink(missing_ok=True)
+        raise
 
     # Delete only after Starlette has finished streaming. Relying on generic
     # /tmp cleanup leaks one archive per export on long-lived hosts.
@@ -61,18 +66,12 @@ async def import_friend_endpoint(
             ),
         )
 
-    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as handle:
-        archive_path = Path(handle.name)
-        total = 0
-        while chunk := await file.read(1024 * 1024):
-            total += len(chunk)
-            if total > MAX_IMPORT_ARCHIVE_BYTES:
-                archive_path.unlink(missing_ok=True)
-                raise HTTPException(
-                    status_code=413,
-                    detail="Import archive exceeds the 100 MiB limit",
-                )
-            handle.write(chunk)
+    archive_path = await spool_upload(
+        file,
+        suffix=".tar.gz",
+        limit=MAX_IMPORT_ARCHIVE_BYTES,
+        too_large="Import archive exceeds the 100 MiB limit",
+    )
 
     try:
         await import_friend(archive_path, force=force, skip_neo4j=skip_neo4j)

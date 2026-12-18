@@ -12,7 +12,6 @@ Phase 5.2 web flow that would actually drive it exists.
 
 import asyncio
 import os
-import tempfile
 from pathlib import Path
 
 import soundfile as sf
@@ -27,6 +26,8 @@ from scripts.audio.record_voice import (
     transcribe,
     validate_clip,
 )
+
+from .uploads import spool_upload
 
 router = APIRouter(prefix="/api/voice", tags=["voice"])
 
@@ -53,22 +54,22 @@ class ValidateResponse(BaseModel):
 
 
 async def _read_wav(upload: UploadFile) -> tuple:
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as handle:
-        temp_path = Path(handle.name)
-        total = 0
-        while chunk := await upload.read(1024 * 1024):
-            total += len(chunk)
-            if total > MAX_VOICE_UPLOAD_BYTES:
-                temp_path.unlink(missing_ok=True)
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"Uploaded clip exceeds the {MAX_VOICE_UPLOAD_BYTES // (1024 * 1024)} MiB limit",
-                )
-            handle.write(chunk)
+    temp_path = await spool_upload(
+        upload,
+        suffix=".wav",
+        limit=MAX_VOICE_UPLOAD_BYTES,
+        too_large=f"Uploaded clip exceeds the {MAX_VOICE_UPLOAD_BYTES // (1024 * 1024)} MiB limit",
+    )
     try:
-        audio, samplerate = await asyncio.to_thread(
-            sf.read, str(temp_path), dtype="float32", always_2d=False
-        )
+        try:
+            audio, samplerate = await asyncio.to_thread(
+                sf.read, str(temp_path), dtype="float32", always_2d=False
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Could not read the uploaded clip as WAV audio: {exc}",
+            ) from exc
         if samplerate != SAMPLE_RATE:
             raise HTTPException(
                 status_code=422,
@@ -76,16 +77,10 @@ async def _read_wav(upload: UploadFile) -> tuple:
             )
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
-        return audio, samplerate, temp_path
-    except HTTPException:
+    except BaseException:
         temp_path.unlink(missing_ok=True)
         raise
-    except Exception as exc:
-        temp_path.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=400,
-            detail=f"Could not read the uploaded clip as WAV audio: {exc}",
-        ) from exc
+    return audio, samplerate, temp_path
 
 
 @router.post("/validate", response_model=ValidateResponse)
