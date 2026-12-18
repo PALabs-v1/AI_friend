@@ -18,6 +18,7 @@ from ..contracts import (
     SessionPresence,
     Topics,
 )
+from ..logging_config import setup_logging
 from ..measure_trace import trace as _measure_trace
 from .base import BaseAgent, install_shutdown_signal_handlers
 
@@ -955,5 +956,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    setup_logging(level=logging.INFO, json_format=Config.LOG_JSON)
     asyncio.run(main())

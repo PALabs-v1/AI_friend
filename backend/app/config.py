@@ -624,6 +624,7 @@ class AppSettings(BaseSettings):
         "NEO4J_AUTH",
         "LIVEKIT_API_KEY",
         "LIVEKIT_API_SECRET",
+        "BACKEND_ACCESS_KEY",
     )
 
     @model_validator(mode="after")

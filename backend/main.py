@@ -51,6 +51,16 @@ class AIBackend:
     async def initialize(self):
         """Minimal initialization for signaling server with Provisioning Guard."""
         logger.info("Initializing AI Friend Signaling Backend...")
+        if Config.ENVIRONMENT == "production":
+            # Not a refusal to boot: requests already fail closed without these,
+            # and not every installer generates the access key.
+            for name in (
+                "BACKEND_ACCESS_KEY",
+                "LIVEKIT_API_KEY",
+                "LIVEKIT_API_SECRET",
+            ):
+                if not getattr(Config, name):
+                    logger.error("%s is not set; requests that need it will fail", name)
 
         # 1. Provisioning Guard (Local Model Verification)
         try:

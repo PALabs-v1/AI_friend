@@ -95,11 +95,20 @@ class ScreenLink:
 
         try:
             sct_img = self.sct.grab(self.monitor)
+        except Exception as e:
+            logger.error(f"Screen capture failed: {e}")
+            # A display that went away keeps failing on the old handle; drop
+            # it so the next call opens a new one.
+            self.close()
+            self.headless = True
+            return None
+
+        try:
             img = np.array(sct_img)
             img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
             return self._compress_frame(img)
         except Exception as e:
-            logger.error(f"Screen capture failed: {e}")
+            logger.error(f"Screen frame conversion failed: {e}")
             return None
 
     def close(self):

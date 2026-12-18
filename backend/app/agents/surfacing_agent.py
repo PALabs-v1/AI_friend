@@ -16,6 +16,7 @@ from datetime import UTC
 from typing import Any
 
 from ..cognitive.native_fallbacks import generate_apra_trajectory
+from ..config import Config
 from ..contracts import (
     AgentVoiceModulation,
     MemoryScope,
@@ -24,6 +25,7 @@ from ..contracts import (
     SurfacedMemory,
     Topics,
 )
+from ..logging_config import setup_logging
 from ..metrics import SubjectMetrics
 from ..state import ConversationHistoryStore, GraphDB, MemoryStore
 from .base import BaseAgent, install_shutdown_signal_handlers
@@ -708,5 +710,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    setup_logging(level=logging.INFO, json_format=Config.LOG_JSON)
     asyncio.run(main())

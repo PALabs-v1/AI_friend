@@ -3,6 +3,7 @@ import logging
 import time
 
 from ..config import Config
+from ..logging_config import setup_logging
 from .base import BaseAgent, install_shutdown_signal_handlers
 
 logger = logging.getLogger("system_agent")
@@ -71,5 +72,5 @@ async def main():
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    setup_logging(level=logging.INFO, json_format=Config.LOG_JSON)
     asyncio.run(main())

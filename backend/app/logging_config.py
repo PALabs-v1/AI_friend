@@ -12,9 +12,8 @@ class CustomJsonFormatter(_JsonFormatter):
     def add_fields(self, log_record, record, message_dict):
         super().add_fields(log_record, record, message_dict)
         if not log_record.get("timestamp"):
-            # this doesn't use record.created, so it is slightly off
-            now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-            log_record["timestamp"] = now
+            created = datetime.fromtimestamp(record.created, UTC)
+            log_record["timestamp"] = created.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         if log_record.get("level"):
             log_record["level"] = log_record["level"].upper()
         else:
@@ -40,6 +39,13 @@ def setup_logging(level=logging.INFO, json_format=True):
     root_logger = logging.getLogger()
     root_logger.handlers = [handler]
     root_logger.setLevel(level)
+
+    # Uvicorn installs its own plain-text handlers before the app is imported.
+    # Hand its records to the root so LOG_JSON covers requests and errors too.
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        server_logger = logging.getLogger(name)
+        server_logger.handlers = []
+        server_logger.propagate = True
 
     # Silence noisy loggers
     logging.getLogger("nats").setLevel(logging.WARNING)
